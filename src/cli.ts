@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { Command, CommanderError } from "commander";
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { registerConfigCommand } from "./commands/config.js";
@@ -65,7 +66,8 @@ export async function main(argv: string[] = process.argv): Promise<number> {
 }
 
 const runningAsScript =
-  process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1];
+  process.argv[1] !== undefined &&
+  realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
 
 if (runningAsScript) {
   void main().then((exitCode) => {
