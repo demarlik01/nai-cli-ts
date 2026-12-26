@@ -19,7 +19,7 @@ npm install
 npm run build
 ```
 
-Node.js 18 이상 필요.
+v0.4.0은 Node.js 18.x에서 18.17 이상, 20.x에서 20.3 이상, 또는 21 이상이 필요하다. `sharp`가 동작하려면 npm의 선택적 의존성도 설치해야 한다.
 
 ## V5 빠른 시작
 
@@ -49,6 +49,56 @@ nai usage --json
   { "prompt": "small black cat", "x": 0.75, "y": 0.5 }
 ]
 ```
+
+## v0.4.0 이미지 도구
+
+`--dry-run`으로 파일과 요청을 오프라인에서 확인할 수 있다. 이 옵션을 빼면 요청을 보내며 Anlas가 들 수 있다. `generate`, `img2img`, `inpaint`에서 참조와 스트리밍 옵션을 사용할 수 있다. 프리셋에는 저장되지 않는다.
+
+### 정밀 참조
+
+```bash
+nai generate --model v5-full --prompt "a pear" --reference apple.png --reference-type style --reference-strength 1.5 --stream --dry-run
+nai generate --model v5-curated --prompt "a traveler" --references refs.json --dry-run
+```
+
+이미지가 한 장이면 `--reference`로 지정한다. 기본 유형은 `character`, 강도는 1이다. 여러 장이면 아래와 같은 `refs.json` 파일을 사용한다. 목록 안의 상대 경로는 목록 파일이 있는 폴더를 기준으로 해석한다.
+
+```json
+[
+  { "image": "traveler.png", "type": "character", "sameOutfit": false },
+  { "image": "coat.png", "type": "outfit", "strength": 1.2 }
+]
+```
+
+| CLI 지원 범위 | 유형과 설정 |
+|---|---|
+| V4.5, 최대 4장 | `character`, `style`, `character&style` 지원. 강도는 0~1이다. `--fidelity` 또는 JSON의 `fidelity`는 0~1이고 기본값은 1이다. 비는 영역을 검은색으로 채운다. |
+| V5 Curated와 Full High, 최대 8장 | `outfit`을 추가로 지원하고 강도는 0~5다. JSON의 `sameOutfit` 기본값은 `character`에서 false, `character&style`에서 true다. 캔버스에 맞게 중앙을 기준으로 자른다. |
+
+[정밀 참조 공식 안내](https://docs.novelai.net/en/image/precisereference/)에 따르면 출력 이미지 한 장마다 참조 한 장당 5 Anlas가 추가된다. V5 Medium과 V5 네이티브 인페인팅은 지원하지 않는다. Curated 인페인팅은 V4.5 규칙을 따른다. 정밀 참조와 Vibe Transfer 중 하나만 선택한다.
+
+### Vibe Transfer
+
+```bash
+nai vibe encode --image palette.png --information-extracted 0.8 --out ./vibes --dry-run
+nai generate --prompt "a pear" --vibe ./vibes/example.vibe.json --vibe-strength 0.6 --dry-run
+```
+
+첫 명령에서 `--dry-run`을 빼고 인코딩한 뒤 출력된 경로를 두 번째 명령의 `./vibes/example.vibe.json` 자리에 넣는다. 두 명령 모두 같은 V4 또는 V4.5 모델을 선택한다. 원본 데이터, 모델, 추출량(0~1, 기본 1)이 같으면 같은 출력 폴더의 기존 파일을 재사용한다. 생성할 때는 추가 인코딩 요청을 보내지 않는다. `.vibe.json`은 CLI 전용 형식이며 웹의 `.naiv4vibe`와 호환되지 않는다.
+
+여러 개를 쓰려면 `[{"file":"palette.vibe.json","strength":0.6}]`처럼 목록을 만들고 `--vibes list.json`으로 최대 16개까지 지정한다. 강도는 0~1이고 기본값은 0.6이다. [공식 요금 안내](https://docs.novelai.net/en/image/vibetransfer/)에 따르면 새 인코딩마다 2 Anlas가 들고, 다섯 번째 Vibe부터 하나당 생성 이미지마다 2 Anlas가 추가된다.
+
+### Director Tools와 스트리밍
+
+```bash
+nai augment bg-removal --image apple.png --out ./cutouts --dry-run
+nai augment colorize --image sketch.png --prompt "red, green" --defry 2 --dry-run
+nai augment emotion --image face.png --emotion happy --dry-run
+```
+
+[Director Tools](https://docs.novelai.net/en/image/directortools/)에는 `lineart`, `sketch`, `declutter`, `declutter-keep-bubbles`도 있다. `--prompt`와 `--defry`(0~5 정수)는 `colorize`와 `emotion`에서 쓸 수 있다. 배경 제거는 `/ai/augment-image`로 요청하며 추가 비용이 발생할 수 있다. 반환된 이미지를 모두 저장한다.
+
+`--stream`을 사용하면 진행 단계는 표준 오류로, 최종 이미지와 JSON 경로는 표준 출력으로 보낸다. 스트리밍 실패 시 자동 재시도하지 않는다. 재시도 전 `nai usage`로 사용량을 확인한다. 미리보기와 생성 결과의 별도 JSON 파일에서는 이미지와 인코딩 데이터를 제외한다. **NovelAI가 이미지 자체에 프롬프트와 Vibe 인코딩을 포함할 수 있다.** 공유 전에 메타데이터를 확인한다.
 
 ## 설정
 

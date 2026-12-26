@@ -1,6 +1,7 @@
 import { ApiError, NetworkError } from "../core/errors.js";
 import type { ApiErrorPayload } from "../types/api.js";
 import { NOVELAI_BASE_URL } from "./endpoints.js";
+import { readImageStream, type OnProgress } from "./stream.js";
 
 const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -17,6 +18,8 @@ export interface NovelAiClientOptions {
 
 export interface PostJsonOptions {
   signal?: AbortSignal;
+  binary?: boolean;
+  onProgress?: OnProgress;
 }
 
 export interface NovelAiClient {
@@ -107,16 +110,11 @@ async function readApiErrorPayload(response: Response): Promise<ApiErrorPayload 
   return { message: text };
 }
 
-function normalizeNetworkError(
-  error: unknown,
-  timeoutMs: number,
-  endpoint: string,
-): NetworkError {
+function normalizeNetworkError(error: unknown, timeoutMs: number, endpoint: string): NetworkError {
   if (error instanceof Error && error.name === "AbortError") {
-    return new NetworkError(
-      `Request to '${endpoint}' timed out after ${timeoutMs}ms.`,
-      { cause: error },
-    );
+    return new NetworkError(`Request to '${endpoint}' timed out after ${timeoutMs}ms.`, {
+      cause: error,
+    });
   }
 
   if (error instanceof Error) {
@@ -133,11 +131,13 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
   const timeoutMs = options.timeoutMs ?? 60_000;
   const maxRetries = options.maxRetries ?? 3;
   const fetchImpl = options.fetchImpl ?? fetch;
-  const debugLog = options.onDebug ?? ((message: string) => {
-    if (options.debug) {
-      console.error("[debug]", message);
-    }
-  });
+  const debugLog =
+    options.onDebug ??
+    ((message: string) => {
+      if (options.debug) {
+        console.error("[debug]", message);
+      }
+    });
 
   function buildUrl(
     endpoint: string,
@@ -172,6 +172,8 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
       }, timeoutMs);
 
       let abortListener: (() => void) | undefined;
+      let overallTimeout: NodeJS.Timeout | undefined;
+      let deadlineMs = timeoutMs;
       if (requestOptions.signal) {
         if (requestOptions.signal.aborted) {
           clearTimeout(timeoutId);
@@ -184,9 +186,23 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
       }
 
       try {
+        if (requestOptions.onProgress) {
+          const limit = Math.min(5 * timeoutMs, 2_147_483_647);
+          overallTimeout = setTimeout(() => {
+            deadlineMs = limit;
+            controller.abort();
+          }, limit);
+        }
         const headers: Record<string, string> = {
           Authorization: `Bearer ${options.token}`,
-          Accept: method === "GET" ? "application/json" : "application/zip",
+          Accept:
+            method === "GET"
+              ? "application/json"
+              : requestOptions.onProgress
+                ? "text/event-stream"
+                : requestOptions.binary
+                  ? "application/binary, application/octet-stream"
+                  : "application/zip",
           Origin: "https://novelai.net",
           Referer: "https://novelai.net",
           "User-Agent": BROWSER_USER_AGENT,
@@ -206,6 +222,11 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
 
         if (response.ok) {
           // Keep the deadline and caller's abort signal active through the body.
+          if (requestOptions.onProgress) {
+            return await readImageStream(response, requestOptions.onProgress, () =>
+              timeoutId.refresh(),
+            );
+          }
           const bytes = await response.arrayBuffer();
           return new Response(bytes, { status: response.status, headers: response.headers });
         }
@@ -221,11 +242,20 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
         }
 
         const payload = await readApiErrorPayload(response);
-        throw new ApiError(resolveErrorMessage(response.status, payload), {
-          status: response.status,
-          endpoint,
-          details: payload,
-        });
+        // A server validation message may echo the base64 input.
+        const message = resolveErrorMessage(response.status, payload)
+          .replaceAll(options.token, "[redacted]")
+          .replace(/[A-Za-z0-9+/=]{64,}/g, "[redacted]");
+        const uncertain = method === "POST" && response.status >= 500;
+        throw new ApiError(
+          uncertain
+            ? `${message} Processing status unknown. Check usage before retrying.`
+            : message,
+          {
+            status: response.status,
+            endpoint,
+          },
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -236,7 +266,9 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
         }
 
         if (requestOptions.signal?.aborted) {
-          throw new NetworkError(`Request to '${endpoint}' was aborted.`);
+          const warning =
+            method === "POST" ? " Processing status unknown. Check usage before retrying." : "";
+          throw new NetworkError(`Request to '${endpoint}' was aborted.${warning}`);
         }
         if (attempt < retries) {
           const delayMs = backoffMs(attempt);
@@ -247,13 +279,17 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
           continue;
         }
 
-        const failure = normalizeNetworkError(error, timeoutMs, endpoint);
+        const failure = normalizeNetworkError(error, deadlineMs, endpoint);
         if (method === "POST") {
-          throw new NetworkError(`${failure.message} Processing status unknown. Check usage before retrying.`, { cause: failure });
+          throw new NetworkError(
+            `${failure.message} Processing status unknown. Check usage before retrying.`,
+            { cause: failure },
+          );
         }
         throw failure;
       } finally {
         clearTimeout(timeoutId);
+        clearTimeout(overallTimeout);
         if (requestOptions.signal && abortListener) {
           requestOptions.signal.removeEventListener("abort", abortListener);
         }

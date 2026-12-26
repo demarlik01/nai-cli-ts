@@ -11,6 +11,8 @@ nai-cli/
 │   │   ├── generation.ts           # 공통 옵션, 모델 및 프리셋 해석, 요청 검증
 │   │   ├── edit.ts                 # img2img / inpaint
 │   │   ├── upscale.ts              # /ai/upscale
+│   │   ├── augment.ts              # Director Tools 요청과 다중 이미지 저장
+│   │   ├── vibe.ts                 # Vibe 인코딩과 기존 파일 재사용
 │   │   ├── suggest-tags.ts         # /ai/generate-image/suggest-tags
 │   │   ├── preset.ts               # 프리셋 저장/로드/목록/삭제
 │   │   ├── config.ts               # 토큰/기본값 설정
@@ -35,6 +37,9 @@ nai-cli/
 │   ├── novelai/
 │   │   ├── client.ts               # fetch 래퍼 + 인증 + 재시도 + 지수 백오프
 │   │   ├── endpoints.ts            # image.novelai.net
+│   │   ├── references.ts           # 모델 제약, 목록 파일과 참조 배열
+│   │   ├── stream.ts               # SSE 이벤트, 진행 상황과 최종 결과 처리
+│   │   ├── vibe.ts                 # 인코딩 스키마와 바이너리 검증
 │   │   ├── models.ts               # 모델 ID, 샘플러 ID, 생성 제약조건
 │   │   ├── response.ts             # zip/json/png/webp 스니핑 및 정규화
 │   │   └── payload/
@@ -42,6 +47,7 @@ nai-cli/
 │   │       ├── generate.test.ts    # payload 빌더 단위 테스트
 │   │       └── upscale.ts          # upscale payload 빌더
 │   ├── io/
+│   │   ├── reference.ts            # 참조 이미지 크기 조정과 패딩, 자르기
 │   │   ├── image.ts                # 파일 로드, mime 감지, 크기 파싱, base64 헬퍼
 │   │   └── zip.ts                  # 최소 ZIP 추출기 (외부 의존성 없음)
 │   └── types/
@@ -251,7 +257,7 @@ CLI 인자 + config + 프리셋
 
 ## 설계 결정
 
-- **commander + zod 외 런타임 의존성 제로**: native `fetch`, native `zlib`로 ZIP 처리.
+- HTTP 요청은 내장 `fetch`, ZIP 처리는 `zlib`, SSE 처리는 `eventsource-parser`가 맡는다. `sharp`는 정밀 참조에서만 불러온다.
 - **파일 기반 저장**: JSON config, JSON 프리셋 파일, JSONL 매니페스트. 데이터베이스 없음.
 - **함수형 모듈 패턴**: 커맨드 핸들러가 순수 payload 빌더와 클라이언트 함수를 조합.
 - **도메인 격리**: `commands/`, `novelai/`, `config/`, `core/`, `preset/`, `io/` 분리 유지.

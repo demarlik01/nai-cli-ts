@@ -1,9 +1,8 @@
-import path from "node:path";
 import type { Command } from "commander";
 import { createRuntimeContext, clientFor } from "../core/context.js";
 import { parseNumber } from "../core/options.js";
 import { ValidationError } from "../core/errors.js";
-import { imageItems, prepareOutputDir, saveImage } from "../core/output.js";
+import { derivedBase, imageItems, prepareOutputDir, saveImage } from "../core/output.js";
 import { loadImageFile, readImageDimensions } from "../io/image.js";
 import { ENDPOINTS } from "../novelai/endpoints.js";
 import { buildUpscalePayload } from "../novelai/payload/upscale.js";
@@ -27,6 +26,8 @@ export function registerUpscaleCommand(program: Command): void {
       const context = await createRuntimeContext({ configPath: config, debug });
       const bytes = await loadImageFile(options.image);
       const dimensions = readImageDimensions(bytes);
+      const dir = options.out ?? context.config.defaultOutputDir;
+      const prefix = derivedBase(dir, options.image, "upscale");
       const payload = buildUpscalePayload({
         image: bytes.toString("base64"),
         model: options.model,
@@ -36,19 +37,18 @@ export function registerUpscaleCommand(program: Command): void {
         console.log(JSON.stringify({ ...payload, image: dimensions }, null, 2));
         return;
       }
-      const dir = options.out ?? context.config.defaultOutputDir;
       await prepareOutputDir(dir);
       const response = await clientFor(context).postJson(ENDPOINTS.upscale.path, payload);
       const items = imageItems(await parseImageResponse(response));
       for (const { image, extension } of items) {
-        let base = `${path.parse(options.image).name}-upscale`;
+        let base = prefix;
         try {
           const { width, height } = readImageDimensions(image);
           base += `-${width}x${height}`;
         } catch {
           context.logger.debug("Could not read upscaled dimensions. Saving without size suffix.");
         }
-        const result = await saveImage(path.join(dir, base), extension, image);
+        const result = await saveImage(base, extension, image);
         console.log(result.imagePath);
       }
     });

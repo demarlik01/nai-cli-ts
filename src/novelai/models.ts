@@ -44,6 +44,15 @@ export const samplerIdSchema = z.enum(SAMPLER_IDS);
 export const DEFAULT_MODEL: ModelId = "nai-diffusion-4-5-curated";
 export const DEFAULT_SAMPLER: SamplerId = "k_euler_ancestral";
 
+export function referenceCapabilities(model: ModelId) {
+  const v45 = model.startsWith("nai-diffusion-4-5-");
+  const v5 = model.startsWith("nai-diffusion-5-") && !MODEL_PROFILES[model].medium;
+  return {
+    preciseReferences: v5 ? 8 : v45 ? 4 : 0,
+    encodedVibes: model.startsWith("nai-diffusion-4-"),
+  };
+}
+
 const legacy = { paramsVersion: 3, maxCharacters: 0, alpha: false, steps: 28, scale: 5, medium: false };
 const v4 = { ...legacy, maxCharacters: 6 };
 const v5 = { paramsVersion: 4, maxCharacters: 22, alpha: true, steps: 23, scale: 7, medium: false };

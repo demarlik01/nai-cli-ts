@@ -4,6 +4,7 @@ import { ValidationError, CliError } from "../core/errors.js";
 import { parseInteger } from "../core/options.js";
 import { prepareOutputDir } from "../core/output.js";
 import { buildGeneratePayload } from "../novelai/payload/generate.js";
+import { referenceCost } from "../novelai/references.js";
 import { appendManifest } from "../core/manifest.js";
 import {
   buildBatchMatrix,
@@ -13,7 +14,12 @@ import {
   type BatchResult,
 } from "../core/batch.js";
 import type { GenerateCommandOptions } from "../types/commands.js";
-import { addGenerationOptions, executeGeneration, generationContext, preview } from "./generation.js";
+import {
+  addGenerationOptions,
+  executeGeneration,
+  generationContext,
+  preview,
+} from "./generation.js";
 
 function parseList(value: string): string[] {
   return value
@@ -50,36 +56,38 @@ export function registerGenerateCommand(program: Command): void {
     .option("--samplers <ids>", "Comma-separated sampler IDs", parseList)
     .option("--concurrency <n>", "Concurrent requests after approval", parseInteger)
     .action(async (options: GenerateCommandOptions, command: Command) => {
-      const { context, prepare, model, sampler, outputDir, outputTemplate } = await generationContext(
-        command,
-        options,
-      );
-      if (options.prompts && options.prompt) throw new ValidationError("Select --prompt or --prompts.");
+      const { context, prepare, model, sampler, outputDir, outputTemplate } =
+        await generationContext(command, options);
+      if (options.prompts && options.prompt)
+        throw new ValidationError("Select --prompt or --prompts.");
       const prompts = options.prompts
         ? await loadPromptFile(options.prompts)
         : options.prompt
           ? [options.prompt]
           : [];
-      if (!prompts.length) throw new ValidationError("Supply --prompt or a non-empty --prompts file.");
+      if (!prompts.length)
+        throw new ValidationError("Supply --prompt or a non-empty --prompts file.");
       const concurrency = options.concurrency ?? 1;
       if (concurrency < 1) throw new ValidationError("--concurrency must be at least 1.");
 
       // Validate every combination before making the first potentially billable request.
-      const jobs = buildBatchMatrix(
-        prompts,
-        options.models ?? [model],
-        options.samplers ?? [sampler ?? ""],
-      ).map((job) => {
-        const params = prepare(job.prompt, job.model, {
-          sampler: job.sampler || undefined,
-          index: job.index,
-        });
-        return {
-          job: { ...job, model: params.model, sampler: params.sampler },
-          params,
-          payload: buildGeneratePayload(params),
-        };
-      });
+      const jobs = await Promise.all(
+        buildBatchMatrix(
+          prompts,
+          options.models ?? [model],
+          options.samplers ?? [sampler ?? ""],
+        ).map(async (job) => {
+          const params = await prepare(job.prompt, job.model, {
+            sampler: job.sampler || undefined,
+            index: job.index,
+          });
+          return {
+            job: { ...job, model: params.model, sampler: params.sampler },
+            params,
+            payload: buildGeneratePayload(params),
+          };
+        }),
+      );
       if (!jobs.length) throw new ValidationError("No jobs. Check --models and --samplers.");
       if (options.dryRun) {
         for (const { payload } of jobs) preview(payload);
@@ -88,9 +96,13 @@ export function registerGenerateCommand(program: Command): void {
       const batch = jobs.length > 1;
       if (batch) {
         await confirmJobs(
-          jobs.map(
-            ({ params: p }) =>
+          jobs.map(({ params: p }) =>
+            [
               `${p.model} ${p.sampler} ${p.width}x${p.height} ${p.steps} steps ${JSON.stringify(p.prompt)}`,
+              referenceCost(p.references),
+            ]
+              .filter(Boolean)
+              .join(" — "),
           ),
         );
       }

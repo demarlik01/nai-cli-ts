@@ -20,7 +20,7 @@ export function registerEditCommand(program: Command, mode: "img2img" | "inpaint
     const source = await loadImageFile(options.image);
     const size = readImageDimensions(source);
     const { context, prepare, model, outputTemplate } = await generationContext(command, options);
-    const params = prepare(options.prompt, model, { infill, size });
+    const params = await prepare(options.prompt, model, { infill, size });
     const base = { ...params, image: source.toString("base64"), strength: options.strength };
     let payload;
     if (infill) {

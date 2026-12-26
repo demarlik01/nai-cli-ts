@@ -19,7 +19,7 @@ npm install
 npm run build
 ```
 
-Requires Node.js >= 18.
+For v0.4.0, use Node.js 18.17+ on 18.x, 20.3+ on 20.x, or 21+. Keep npm optional dependencies enabled for `sharp`.
 
 ## V5 quick start
 
@@ -49,6 +49,56 @@ nai usage --json
   { "prompt": "small black cat", "x": 0.75, "y": 0.5 }
 ]
 ```
+
+## Image tools in v0.4.0
+
+Use `--dry-run` to validate files offline. Remove it to send a request that may cost Anlas. `generate`, `img2img` and `inpaint` accept the options below. They apply to the current run only.
+
+### Precise Reference
+
+```bash
+nai generate --model v5-full --prompt "a pear" --reference apple.png --reference-type style --reference-strength 1.5 --stream --dry-run
+nai generate --model v5-curated --prompt "a traveler" --references refs.json --dry-run
+```
+
+Use `--reference` for one image. The default type is `character` and strength is 1. For several images, use a list like `refs.json`. Relative paths in a list start at the list's directory.
+
+```json
+[
+  { "image": "traveler.png", "type": "character", "sameOutfit": false },
+  { "image": "coat.png", "type": "outfit", "strength": 1.2 }
+]
+```
+
+| CLI support | Types and settings |
+|---|---|
+| V4.5, up to 4 references | `character`, `style`, `character&style`, strength 0–1. Set `--fidelity` or JSON `fidelity` from 0 to 1, default 1. Images are padded with black. |
+| V5 Curated and Full High, up to 8 | Adds `outfit` and strength up to 5. JSON `sameOutfit` defaults to false for `character` and true for `character&style`. Images are center-cropped to a supported aspect ratio. |
+
+[Precise Reference](https://docs.novelai.net/en/image/precisereference/) lists 5 extra Anlas per reference per output. V5 Medium and native V5 inpainting are unsupported. Curated inpainting uses V4.5 rules. Choose either Precise Reference or Vibe Transfer.
+
+### Vibe Transfer
+
+```bash
+nai vibe encode --image palette.png --information-extracted 0.8 --out ./vibes --dry-run
+nai generate --prompt "a pear" --vibe ./vibes/example.vibe.json --vibe-strength 0.6 --dry-run
+```
+
+Run the first command without `--dry-run` to encode. Use the printed file path in place of `./vibes/example.vibe.json`. Keep the same V4 or V4.5 model for both commands. The CLI reuses a matching encoding in the same directory based on the input bytes, model and extraction value (0–1, default 1). Generation uses the saved encoding directly. The CLI's `.vibe.json` format is separate from the website's `.naiv4vibe`.
+
+For up to 16 vibes, pass `--vibes list.json` with entries like `[{"file":"palette.vibe.json","strength":0.6}]`. Strength ranges from 0 to 1 and defaults to 0.6. [Vibe Transfer pricing](https://docs.novelai.net/en/image/vibetransfer/) lists 2 Anlas per new encoding and 2 per vibe beyond four per generated image.
+
+### Director Tools and streaming
+
+```bash
+nai augment bg-removal --image apple.png --out ./cutouts --dry-run
+nai augment colorize --image sketch.png --prompt "red, green" --defry 2 --dry-run
+nai augment emotion --image face.png --emotion happy --dry-run
+```
+
+[Director Tools](https://docs.novelai.net/en/image/directortools/) also include `lineart`, `sketch`, `declutter` and `declutter-keep-bubbles`. Only `colorize` and `emotion` accept `--prompt` and `--defry` (integer 0–5). Background removal uses `/ai/augment-image` and may incur a separate charge. All returned images are saved.
+
+With `--stream`, generation progress goes to stderr and the final image and JSON paths go to stdout. A failed stream is never replayed. Check `nai usage` before retrying. The CLI's previews and generation sidecars omit image and encoding bytes. **NovelAI can embed the prompt and vibe encoding in the image itself.** Review metadata before sharing.
 
 ## Configuration
 

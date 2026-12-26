@@ -20,7 +20,19 @@ export interface V4NegativePrompt {
   caption: V4Caption;
 }
 
-export interface GenerateRequestParameters {
+export interface ReferenceParameters {
+  director_reference_images?: string[];
+  director_reference_descriptions?: V4NegativePrompt[];
+  director_reference_strength_values?: number[];
+  director_reference_secondary_strength_values?: number[];
+  director_reference_information_extracted?: number[];
+  reference_image_multiple?: string[];
+  reference_strength_multiple?: number[];
+  reference_information_extracted_multiple?: number[];
+}
+
+export interface GenerateRequestParameters extends ReferenceParameters {
+  stream?: "sse";
   prompt: string;
   negative_prompt?: string;
   width: number;
