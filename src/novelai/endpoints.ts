@@ -1,5 +1,4 @@
 export const IMAGE_BASE_URL = "https://image.novelai.net";
-export const API_BASE_URL = "https://api.novelai.net";
 
 // Backward compatibility alias.
 export const NOVELAI_BASE_URL = IMAGE_BASE_URL;
@@ -32,15 +31,11 @@ export const ENDPOINTS = {
   },
   upscale: {
     path: "/ai/upscale",
-    host: API_BASE_URL,
+    host: IMAGE_BASE_URL,
   },
-  classify: {
-    path: "/ai/classify",
-    host: API_BASE_URL,
-  },
-  annotate: {
-    path: "/ai/annotate-image",
-    host: API_BASE_URL,
+  subscription: {
+    path: "/user/subscription",
+    host: IMAGE_BASE_URL,
   },
 } as const satisfies Record<string, EndpointDefinition>;
 

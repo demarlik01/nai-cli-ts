@@ -1,6 +1,6 @@
 import { ApiError, NetworkError } from "../core/errors.js";
 import type { ApiErrorPayload } from "../types/api.js";
-import { IMAGE_BASE_URL, NOVELAI_BASE_URL } from "./endpoints.js";
+import { NOVELAI_BASE_URL } from "./endpoints.js";
 
 const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -163,7 +163,9 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
   ): Promise<Response> {
     const url = buildUrl(endpoint, params, requestBaseUrl);
 
-    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    // A failed download may already have consumed Anlas. Never replay a POST.
+    const retries = method === "GET" ? maxRetries : 0;
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => {
         controller.abort();
@@ -182,11 +184,9 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
       }
 
       try {
-        const resolvedBase = requestBaseUrl ?? baseUrl;
-        const isImageHost = resolvedBase.includes("image.novelai.net");
         const headers: Record<string, string> = {
           Authorization: `Bearer ${options.token}`,
-          Accept: isImageHost ? "binary/octet-stream" : "application/x-zip-compressed",
+          Accept: method === "GET" ? "application/json" : "application/zip",
           Origin: "https://novelai.net",
           Referer: "https://novelai.net",
           "User-Agent": BROWSER_USER_AGENT,
@@ -205,10 +205,13 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
         const response = await fetchImpl(url, requestInit);
 
         if (response.ok) {
-          return response;
+          // Keep the deadline and caller's abort signal active through the body.
+          const bytes = await response.arrayBuffer();
+          return new Response(bytes, { status: response.status, headers: response.headers });
         }
 
-        if (isRetryableStatus(response.status) && attempt < maxRetries) {
+        if (isRetryableStatus(response.status) && attempt < retries) {
+          await response.body?.cancel();
           const delayMs = backoffMs(attempt, response);
           debugLog(
             `Retrying ${method} ${endpoint} after status ${response.status} (attempt ${attempt + 1}/${maxRetries}) in ${delayMs}ms.`,
@@ -232,7 +235,10 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
           throw error;
         }
 
-        if (attempt < maxRetries) {
+        if (requestOptions.signal?.aborted) {
+          throw new NetworkError(`Request to '${endpoint}' was aborted.`);
+        }
+        if (attempt < retries) {
           const delayMs = backoffMs(attempt);
           debugLog(
             `Retrying ${method} ${endpoint} after network error (attempt ${attempt + 1}/${maxRetries}) in ${delayMs}ms.`,
@@ -241,7 +247,11 @@ export function createNovelAiClient(options: NovelAiClientOptions): NovelAiClien
           continue;
         }
 
-        throw normalizeNetworkError(error, timeoutMs, endpoint);
+        const failure = normalizeNetworkError(error, timeoutMs, endpoint);
+        if (method === "POST") {
+          throw new NetworkError(`${failure.message} Processing status unknown. Check usage before retrying.`, { cause: failure });
+        }
+        throw failure;
       } finally {
         clearTimeout(timeoutId);
         if (requestOptions.signal && abortListener) {

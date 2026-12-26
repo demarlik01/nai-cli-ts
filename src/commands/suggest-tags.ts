@@ -1,9 +1,9 @@
 import { Command } from "commander";
 
-import { createRuntimeContext } from "../core/context.js";
-import { ConfigError, ValidationError } from "../core/errors.js";
-import { createNovelAiClient } from "../novelai/client.js";
+import { clientFor, createRuntimeContext } from "../core/context.js";
+import { ValidationError } from "../core/errors.js";
 import { ENDPOINTS } from "../novelai/endpoints.js";
+import { modelIdSchema } from "../novelai/models.js";
 import { parseNovelAiResponse } from "../novelai/response.js";
 import type { GlobalCliOptions, SuggestTagsCommandOptions } from "../types/commands.js";
 
@@ -126,27 +126,14 @@ export function registerSuggestTagsCommand(program: Command): void {
         configPath: globals.config,
       });
 
-      if (!context.config.apiToken) {
-        throw new ConfigError(
-          "API token is not configured. Set it with 'nai config set-token <TOKEN>'.",
-        );
-      }
-
+      const client = clientFor(context);
       const params: Record<string, string> = {
-        model: options.model ?? context.config.defaultModel,
+        model: modelIdSchema.parse(options.model ?? context.config.defaultModel),
         prompt: options.prompt,
       };
       if (options.lang) {
         params["lang"] = options.lang;
       }
-
-      const client = createNovelAiClient({
-        token: context.config.apiToken,
-        timeoutMs: context.config.requestTimeoutMs,
-        maxRetries: context.config.maxRetries,
-        debug: context.debug,
-        onDebug: (message) => context.logger.debug(message),
-      });
 
       const response = await client.getJson(
         ENDPOINTS.suggestTags.path,
@@ -160,7 +147,7 @@ export function registerSuggestTagsCommand(program: Command): void {
         throw new ValidationError("Suggest-tags endpoint returned a non-JSON response.");
       }
 
-      if (options.format === "json") {
+      if (options.format !== "table") {
         console.log(JSON.stringify(parsed.data, null, 2));
         return;
       }

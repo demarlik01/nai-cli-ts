@@ -1,5 +1,20 @@
 import { loadConfig, type LoadConfigOptions } from "../config/store.js";
 import type { NaiCliConfig } from "../config/schema.js";
+import { createNovelAiClient } from "../novelai/client.js";
+import { ConfigError } from "./errors.js";
+
+export function clientFor(context: RuntimeContext) {
+  const { apiToken, requestTimeoutMs, maxRetries } = context.config;
+  if (!apiToken) {
+    throw new ConfigError("Set NAI_API_TOKEN or run 'nai config set-token <TOKEN>'.");
+  }
+  return createNovelAiClient({
+    token: apiToken,
+    timeoutMs: requestTimeoutMs,
+    maxRetries,
+    onDebug: context.logger.debug,
+  });
+}
 
 export interface Logger {
   info: (...messages: unknown[]) => void;

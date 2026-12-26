@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
 
 import { registerConfigCommand } from "./commands/config.js";
 import { registerGenerateCommand } from "./commands/generate.js";
-import { registerImg2ImgCommand } from "./commands/img2img.js";
-import { registerInpaintCommand } from "./commands/inpaint.js";
+import { registerEditCommand } from "./commands/edit.js";
+import { registerModelsCommand } from "./commands/models.js";
+import { registerUsageCommand } from "./commands/usage.js";
 import { registerPresetCommand } from "./commands/preset.js";
 import { registerSuggestTagsCommand } from "./commands/suggest-tags.js";
 import { registerUpscaleCommand } from "./commands/upscale.js";
@@ -25,8 +26,10 @@ export function buildProgram(): Command {
     .exitOverride();
 
   registerGenerateCommand(program);
-  registerImg2ImgCommand(program);
-  registerInpaintCommand(program);
+  registerModelsCommand(program);
+  registerUsageCommand(program);
+  registerEditCommand(program, "img2img");
+  registerEditCommand(program, "inpaint");
   registerUpscaleCommand(program);
   registerSuggestTagsCommand(program);
   registerPresetCommand(program);

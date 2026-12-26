@@ -1,5 +1,38 @@
 # NovelAI Image API Analysis
 
+## Current CLI contract · 2026-12-26
+
+Use the [image service OpenAPI 3.1 document](https://image.novelai.net/docs/openapi.json).
+The [old host](https://api.novelai.net/docs/) directs clients to the generation services.
+The [scripting API](https://docs.novelai.net/en/scripting/api-reference/) covers scripts running inside the editor.
+
+| Method and route on `https://image.novelai.net` | CLI behavior |
+|---|---|
+| POST `/ai/generate-image` | `generate`, `img2img`, `infill` actions. Request JSON and prefer ZIP responses. Accept PNG and WebP, including base64 images in JSON. |
+| POST `/ai/upscale` | Send `image`, `model` and `declared_blur_sigma`. A test with `nai-diffusion-5-curated` returned 1024×1024 for a 512×512 input. Read actual dimensions from the output. |
+| GET `/ai/generate-image/suggest-tags` | Send `model`, `prompt` and optionally `lang`. Default output is JSON. |
+| GET `/user/subscription` | Expose only the optional `usage` fields and total Anlas from `trainingStepsLeft`. |
+
+The [official V5 release](https://journal.novelai.net/image-generation-novelai-diffusion-v5-is-here-c2df7c6b8d2d/) describes Full and Curated. The OpenAPI model field is a string. The following combinations worked in individual CLI tests on 2026-12-26.
+
+| Request | Model |
+|---|---|
+| Full Medium generation | `nai-diffusion-5-full-medium` |
+| Curated generation with coordinates and transparent background | `nai-diffusion-5-curated` |
+| Full img2img with WebP output | `nai-diffusion-5-full` |
+| Full and Medium inpainting | `nai-diffusion-5-full-inpainting`, `nai-diffusion-5-full-medium-inpainting` |
+| Curated inpainting through the V4.5 fallback | `nai-diffusion-4-5-curated-inpainting` |
+
+V5 uses `params_version: 4`, `v4_prompt`, `v4_negative_prompt` and Karras scheduling.
+[Medium](https://docs.novelai.net/en/image/effort/) uses 14 Euler Ancestral steps and disallows custom negatives and guidance rescaling.
+Follow the [service guidelines](https://image.novelai.net/docs/) for individual approval. Preflight a matrix before sending it. Only GET requests retry. A POST with an interrupted download may have been billed.
+
+---
+
+## Historical notes · February 2026
+
+The remaining sections preserve the original research. Host routing, retries, supported models and upload formats below are historical. Use the current contract above when implementing changes.
+
 Date: 2026-02-17 (updated 2026-02-18)
 Scope: NovelAI image-generation API surface needed for `nai-cli`
 

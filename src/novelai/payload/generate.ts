@@ -1,6 +1,13 @@
-import type { GenerateImageRequestEnvelope } from "../../types/api.js";
+import type { GenerateImageRequestEnvelope, GenerateRequestParameters } from "../../types/api.js";
 import type { ModelId, SamplerId } from "../models.js";
-import { isV4Model } from "../models.js";
+import { inpaintId, MODEL_PROFILES } from "../models.js";
+
+export interface Character {
+  prompt: string;
+  negative?: string | undefined;
+  x?: number | undefined;
+  y?: number | undefined;
+}
 
 export interface BuildGeneratePayloadInput {
   model: ModelId;
@@ -13,6 +20,10 @@ export interface BuildGeneratePayloadInput {
   scale: number;
   seed: number;
   nSamples?: number | undefined;
+  characters?: Character[] | undefined;
+  transparent?: boolean | undefined;
+  format?: "png" | "webp" | undefined;
+  cfgRescale?: number | undefined;
 }
 
 export interface BuildImg2ImgPayloadInput extends BuildGeneratePayloadInput {
@@ -27,8 +38,9 @@ export interface BuildInpaintPayloadInput extends BuildGeneratePayloadInput {
   strength: number;
 }
 
-function buildBaseParameters(input: BuildGeneratePayloadInput): GenerateImageRequestEnvelope["parameters"] {
-  const parameters: GenerateImageRequestEnvelope["parameters"] = {
+function buildBaseParameters(input: BuildGeneratePayloadInput): GenerateRequestParameters {
+  const profile = MODEL_PROFILES[input.model];
+  const parameters: GenerateRequestParameters = {
     prompt: input.prompt,
     width: input.width,
     height: input.height,
@@ -38,34 +50,37 @@ function buildBaseParameters(input: BuildGeneratePayloadInput): GenerateImageReq
     seed: input.seed,
     n_samples: input.nSamples ?? 1,
   };
-
-  if (input.negativePrompt?.trim()) {
-    parameters.negative_prompt = input.negativePrompt;
+  if (input.format) parameters.image_format = input.format;
+  if (input.cfgRescale !== undefined) parameters.cfg_rescale = input.cfgRescale;
+  if (input.negativePrompt?.trim()) parameters.negative_prompt = input.negativePrompt;
+  if (profile.paramsVersion === 4) {
+    parameters.params_version = profile.paramsVersion;
+    parameters.noise_schedule = "karras";
+    if (input.transparent) {
+      parameters.straight_alpha = true;
+      parameters.tag_hint_transparent_background = true;
+    }
   }
-
-  if (isV4Model(input.model)) {
+  if (profile.maxCharacters) {
+    const chars = input.characters ?? [];
+    const captions = (negative: boolean) =>
+      chars.map((c) => ({
+        char_caption: negative ? (c.negative ?? "") : c.prompt,
+        centers: [{ x: c.x ?? 0.5, y: c.y ?? 0.5 }],
+      }));
     parameters.v4_prompt = {
-      caption: {
-        base_caption: input.prompt,
-        char_captions: [],
-      },
-      use_coords: false,
+      caption: { base_caption: input.prompt, char_captions: captions(false) },
+      use_coords: chars.some((c) => c.x !== undefined),
       use_order: true,
     };
     parameters.v4_negative_prompt = {
-      caption: {
-        base_caption: input.negativePrompt?.trim() ?? "",
-        char_captions: [],
-      },
+      caption: { base_caption: input.negativePrompt?.trim() ?? "", char_captions: captions(true) },
     };
   }
-
   return parameters;
 }
 
-export function buildGeneratePayload(
-  input: BuildGeneratePayloadInput,
-): GenerateImageRequestEnvelope {
+export function buildGeneratePayload(input: BuildGeneratePayloadInput): GenerateImageRequestEnvelope {
   return {
     input: input.prompt,
     model: input.model,
@@ -74,9 +89,7 @@ export function buildGeneratePayload(
   };
 }
 
-export function buildImg2ImgPayload(
-  input: BuildImg2ImgPayloadInput,
-): GenerateImageRequestEnvelope {
+export function buildImg2ImgPayload(input: BuildImg2ImgPayloadInput): GenerateImageRequestEnvelope {
   return {
     input: input.prompt,
     model: input.model,
@@ -90,18 +103,16 @@ export function buildImg2ImgPayload(
   };
 }
 
-export function buildInpaintPayload(
-  input: BuildInpaintPayloadInput,
-): GenerateImageRequestEnvelope {
+export function buildInpaintPayload(input: BuildInpaintPayloadInput): GenerateImageRequestEnvelope {
+  const parameters = buildBaseParameters(input);
+  if (MODEL_PROFILES[input.model].maxCharacters) {
+    parameters.img2img = { strength: input.strength, color_correct: true };
+    parameters.noise = 0;
+  }
   return {
     input: input.prompt,
-    model: input.model,
+    model: inpaintId(input.model),
     action: "infill",
-    parameters: {
-      ...buildBaseParameters(input),
-      image: input.image,
-      mask: input.mask,
-      strength: input.strength,
-    },
+    parameters: { ...parameters, image: input.image, mask: input.mask, strength: input.strength },
   };
 }

@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ZodError } from "zod";
 
@@ -94,8 +95,19 @@ export async function saveConfig(
   const configPath = getConfigFilePath(options.configPath, env);
 
   const parsed = configSchema.parse(config);
-  await mkdir(path.dirname(configPath), { recursive: true });
-  await writeFile(configPath, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+  await mkdir(path.dirname(configPath), { recursive: true, mode: 0o700 });
+  const target = await realpath(configPath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return configPath;
+  });
+  const temp = `${target}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, `${JSON.stringify(parsed, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+    await rename(temp, target);
+  } catch (error) {
+    await unlink(temp).catch(() => {});
+    throw error;
+  }
   return configPath;
 }
 
@@ -103,7 +115,9 @@ export async function updateConfig(
   updater: (current: NaiCliConfig) => NaiCliConfig,
   options: LoadConfigOptions = {},
 ): Promise<LoadedConfig> {
-  const loaded = await loadConfig(options);
+  const env = { ...(options.env ?? process.env) };
+  delete env["NAI_API_TOKEN"];
+  const loaded = await loadConfig({ ...options, env });
   const nextConfig = updater(loaded.config);
   await saveConfig(nextConfig, options);
   return {

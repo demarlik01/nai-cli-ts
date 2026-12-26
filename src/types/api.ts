@@ -30,6 +30,13 @@ export interface GenerateRequestParameters {
   sampler: string;
   seed: number;
   n_samples: number;
+  params_version?: number;
+  image_format?: "png" | "webp";
+  cfg_rescale?: number;
+  straight_alpha?: boolean;
+  tag_hint_transparent_background?: boolean;
+  noise_schedule?: string;
+  img2img?: { strength: number; color_correct: boolean };
   image?: string;
   mask?: string;
   strength?: number;
@@ -42,14 +49,13 @@ export interface GenerateImageRequestEnvelope {
   input: string;
   model: string;
   action: NovelAiGenerateAction;
-  parameters: GenerateRequestParameters & Record<string, unknown>;
+  parameters: GenerateRequestParameters;
 }
 
 export interface UpscaleRequestPayload {
   image: string;
-  width: number;
-  height: number;
-  scale: number;
+  model: string;
+  declared_blur_sigma: number;
 }
 
 export interface SuggestTagsRequestPayload {
@@ -76,7 +82,7 @@ export type NormalizedNovelAiResponse =
       metadataFiles: ParsedZipFile[];
     }
   | {
-      kind: "png";
+      kind: "png" | "webp";
       image: Buffer;
     }
   | {

@@ -1,10 +1,9 @@
-import { access, mkdir, writeFile } from "node:fs/promises";
+import { access, constants, mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
-import { constants as fsConstants } from "node:fs";
-
-import { IoError, ValidationError } from "./errors.js";
+import { ValidationError } from "./errors.js";
 import { renderTemplate } from "./template.js";
-import type { NormalizedNovelAiResponse } from "../types/api.js";
+import type { GenerateImageRequestEnvelope } from "../types/api.js";
+import type { ImageResponse } from "../novelai/response.js";
 
 export interface WriteGenerationOutputOptions {
   outputDir: string;
@@ -12,8 +11,8 @@ export interface WriteGenerationOutputOptions {
   seed: number;
   prompt: string;
   negativePrompt?: string | undefined;
-  requestPayload: unknown;
-  response: Extract<NormalizedNovelAiResponse, { kind: "zip" | "png" }>;
+  requestPayload: GenerateImageRequestEnvelope;
+  response: ImageResponse;
   now?: (() => Date) | undefined;
   outputTemplate?: string | undefined;
   sampler?: string | undefined;
@@ -25,133 +24,123 @@ export interface OutputArtifact {
   metadataPath: string;
 }
 
-export interface WriteGenerationOutputResult {
-  outputDir: string;
-  artifacts: OutputArtifact[];
+export async function prepareOutputDir(dir: string) {
+  await mkdir(dir, { recursive: true });
+  await access(dir, constants.W_OK | constants.X_OK);
 }
 
-function sanitizeFileToken(value: string): string {
-  const cleaned = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-  return cleaned || "unknown";
+export function publicRequest(payload: GenerateImageRequestEnvelope) {
+  const { image, mask, ...parameters } = payload.parameters;
+  return { ...payload, parameters };
 }
 
-async function pathExists(targetPath: string): Promise<boolean> {
+export function imageItems(response: ImageResponse) {
+  if ("image" in response) {
+    return [{ image: response.image, extension: `.${response.kind}` }];
+  }
+  if (!response.images.length) throw new ValidationError("NovelAI ZIP contained no images.");
+  return response.images.map(({ name, data }) => ({
+    image: data,
+    extension: path.extname(name).toLowerCase(),
+  }));
+}
+
+async function reserve(file: string) {
   try {
-    await access(targetPath, fsConstants.F_OK);
-    return true;
-  } catch {
-    return false;
+    return await open(file, "wx", 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return null;
+    throw error;
   }
 }
 
-async function resolveAvailableBasePath(
-  basePath: string,
-  imageExtension: string,
-): Promise<string> {
-  const hasBaseCollision =
-    (await pathExists(`${basePath}${imageExtension}`)) || (await pathExists(`${basePath}.json`));
-  if (!hasBaseCollision) {
-    return basePath;
-  }
-
-  let suffix = 1;
-  while (true) {
-    const candidate = `${basePath}-${suffix}`;
-    const hasCollision =
-      (await pathExists(`${candidate}${imageExtension}`)) || (await pathExists(`${candidate}.json`));
-    if (!hasCollision) {
-      return candidate;
-    }
-    suffix += 1;
-  }
-}
-
-function buildMetadata(options: WriteGenerationOutputOptions, imageIndex: number): Record<string, unknown> {
-  return {
-    generatedAt: (options.now ?? (() => new Date()))().toISOString(),
-    model: options.model,
-    seed: options.seed,
-    imageIndex: imageIndex + 1,
-    prompt: options.prompt,
-    negativePrompt: options.negativePrompt ?? null,
-    request: options.requestPayload,
-    responseKind: options.response.kind,
-  };
-}
-
-export async function writeGenerationOutput(
-  options: WriteGenerationOutputOptions,
-): Promise<WriteGenerationOutputResult> {
-  await mkdir(options.outputDir, { recursive: true });
-
-  const modelToken = sanitizeFileToken(options.model);
-  const seedToken = String(options.seed);
-  const artifacts: OutputArtifact[] = [];
-
-  const items =
-    options.response.kind === "zip"
-      ? options.response.images.map((entry) => ({
-          image: entry.data,
-          extension: path.extname(entry.name) || ".png",
-        }))
-      : [{ image: options.response.image, extension: ".png" }];
-
-  if (items.length === 0) {
-    throw new ValidationError("NovelAI ZIP response did not contain any image files.");
-  }
-
-  for (const [imageIndex, item] of items.entries()) {
-    let baseName: string;
-    if (options.outputTemplate) {
-      const now = (options.now ?? (() => new Date()))();
-      const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
-      const rendered = renderTemplate(options.outputTemplate, {
-        date: dateStr,
-        model: options.model,
-        seed: seedToken,
-        index: String(options.index ?? imageIndex),
-        prompt: options.prompt,
-        sampler: options.sampler,
-      });
-      // Strip extension from template if present (we add it ourselves)
-      baseName = rendered.replace(/\.(png|jpg|jpeg|webp)$/i, "");
-    } else {
-      baseName = `${modelToken}-seed-${seedToken}-img-${String(imageIndex + 1).padStart(2, "0")}`;
-    }
-    const initialBasePath = path.join(options.outputDir, baseName);
-    const availableBasePath = await resolveAvailableBasePath(initialBasePath, item.extension);
-    const imagePath = `${availableBasePath}${item.extension}`;
-    const metadataPath = `${availableBasePath}.json`;
-
+// Reserve both paths before writing. A concurrent process can never replace either one.
+export async function saveImage(base: string, extension: string, image: Buffer, metadata?: string) {
+  for (let i = 0; ; i++) {
+    const name = i ? `${base}-${i}` : base;
+    const imagePath = name + extension;
+    const metadataPath = name + ".json";
+    const file = await reserve(imagePath);
+    if (!file) continue;
+    let sidecar;
+    let complete = false;
     try {
-      await writeFile(imagePath, item.image);
-      await writeFile(
-        metadataPath,
-        `${JSON.stringify(buildMetadata(options, imageIndex), null, 2)}\n`,
-        "utf8",
-      );
-    } catch (error) {
-      if (error instanceof Error) {
-        throw new IoError(`Failed to write output files to '${options.outputDir}': ${error.message}`, {
-          cause: error,
-        });
+      if (metadata !== undefined) {
+        sidecar = await reserve(metadataPath);
+        if (!sidecar) continue;
+        await sidecar.writeFile(metadata);
       }
-      throw new IoError(`Failed to write output files to '${options.outputDir}'.`);
+      await file.writeFile(image);
+      complete = true;
+      return { imagePath, metadataPath };
+    } finally {
+      await file.close();
+      await sidecar?.close();
+      if (!complete) {
+        await unlink(imagePath);
+        if (sidecar) await unlink(metadataPath);
+      }
     }
-
-    artifacts.push({
-      imagePath,
-      metadataPath,
-    });
   }
+}
 
-  return {
-    outputDir: options.outputDir,
-    artifacts,
-  };
+export function outputBase(
+  options: Pick<
+    WriteGenerationOutputOptions,
+    "model" | "seed" | "prompt" | "outputTemplate" | "sampler" | "index"
+  >,
+  index: number,
+  now: Date,
+): string {
+  const { model, prompt, seed } = options;
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join("");
+  const base =
+    options.outputTemplate !== undefined
+      ? renderTemplate(options.outputTemplate, {
+          date,
+          model,
+          prompt,
+          seed: String(seed),
+          index: String(options.index ?? index),
+          sampler: options.sampler,
+        }).replace(/\.(png|jpe?g|webp)$/i, "")
+      : `${model}-seed-${seed}-img-${String(index + 1).padStart(2, "0")}`;
+  if (!base.trim() || /[\\/\0]/.test(base) || base === "." || base === "..") {
+    throw new ValidationError("Output template must render a filename without directory components.");
+  }
+  if (Buffer.byteLength(base) > 240) {
+    throw new ValidationError("Rendered filename exceeds 240 bytes. Shorten --output-template.");
+  }
+  return base;
+}
+
+export async function writeGenerationOutput(options: WriteGenerationOutputOptions) {
+  const { outputDir, model, prompt, seed } = options;
+  await mkdir(outputDir, { recursive: true });
+  const artifacts: OutputArtifact[] = [];
+  for (const [index, item] of imageItems(options.response).entries()) {
+    const now = (options.now ?? (() => new Date()))();
+    const base = outputBase(options, index, now);
+    const metadata = {
+      generatedAt: now.toISOString(),
+      model,
+      seed,
+      imageIndex: index + 1,
+      prompt,
+      negativePrompt: options.negativePrompt ?? null,
+      request: publicRequest(options.requestPayload),
+      responseKind: options.response.kind,
+    };
+    artifacts.push(
+      await saveImage(
+        path.join(outputDir, base),
+        item.extension,
+        item.image,
+        JSON.stringify(metadata, null, 2) + "\n",
+      ),
+    );
+  }
+  return { outputDir, artifacts };
 }

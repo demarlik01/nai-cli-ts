@@ -8,17 +8,19 @@ nai-cli/
 │   ├── cli.ts                      # 엔트리 포인트, commander 설정, 전역 플래그
 │   ├── commands/
 │   │   ├── generate.ts             # 텍스트-투-이미지 (배치/동시실행/드라이런 지원)
-│   │   ├── img2img.ts              # 이미지-투-이미지 (action=img2img)
-│   │   ├── inpaint.ts              # 인페인팅 (action=infill)
+│   │   ├── generation.ts           # 공통 옵션, 모델 및 프리셋 해석, 요청 검증
+│   │   ├── edit.ts                 # img2img / inpaint
 │   │   ├── upscale.ts              # /ai/upscale
 │   │   ├── suggest-tags.ts         # /ai/generate-image/suggest-tags
 │   │   ├── preset.ts               # 프리셋 저장/로드/목록/삭제
 │   │   ├── config.ts               # 토큰/기본값 설정
-│   │   └── models.ts               # (스텁, 아직 미등록)
+│   │   ├── models.ts               # 로컬 모델별 기능 조회
+│   │   └── usage.ts                # GET /user/subscription
 │   ├── core/
 │   │   ├── context.ts              # 런타임 컨텍스트 (config + logger + clock)
 │   │   ├── errors.ts               # CLI/API 에러 타입 계층
 │   │   ├── output.ts               # 출력 경로/파일명, JSON 사이드카, 안전 저장
+│   │   ├── options.ts              # 숫자 옵션 검증
 │   │   ├── validate.ts             # zod 스키마 + 교차 필드 검증
 │   │   ├── batch.ts                # 프롬프트 파일 로드, 배치 매트릭스, 동시실행 러너
 │   │   ├── manifest.ts             # manifest.jsonl 추가 전용 로깅
@@ -32,9 +34,9 @@ nai-cli/
 │   │   └── store.ts                # 프리셋 JSON 파일 저장/로드/목록/삭제
 │   ├── novelai/
 │   │   ├── client.ts               # fetch 래퍼 + 인증 + 재시도 + 지수 백오프
-│   │   ├── endpoints.ts            # 이중 호스트 엔드포인트 레지스트리 (image + api)
+│   │   ├── endpoints.ts            # image.novelai.net
 │   │   ├── models.ts               # 모델 ID, 샘플러 ID, 생성 제약조건
-│   │   ├── response.ts             # zip/json/png 스니핑 및 정규화
+│   │   ├── response.ts             # zip/json/png/webp 스니핑 및 정규화
 │   │   └── payload/
 │   │       ├── generate.ts         # generate/img2img/infill payload 빌더 (V4 프롬프트 지원)
 │   │       ├── generate.test.ts    # payload 빌더 단위 테스트
@@ -61,9 +63,9 @@ CLI (commander)
        ├─ preset/store.ts          — 프리셋 기본값 로드 (--preset 사용 시)
        ├─ core/batch.ts            — 프롬프트 파일 × 모델 × 샘플러 매트릭스 전개
        ├─ novelai/payload/*        — 요청 엔벨로프 빌드
-       ├─ novelai/client.ts        — 재시도 포함 HTTP 호출
+       ├─ novelai/client.ts        — GET만 재시도, POST는 1회
        │    └─ novelai/endpoints.ts
-       ├─ novelai/response.ts      — ZIP/PNG/JSON 응답 정규화
+       ├─ novelai/response.ts      — ZIP/PNG/WebP/JSON 응답 정규화
        │    └─ io/zip.ts, io/image.ts
        ├─ core/output.ts           — 이미지 + JSON 사이드카 저장
        │    └─ core/template.ts    — 파일명 템플릿 해석
@@ -121,10 +123,10 @@ nai inpaint --image ./base.png --mask ./mask.png --prompt "restore eyes" --stren
 ### `nai upscale`
 
 ```bash
-nai upscale --image ./small.png --scale 4 --out ./outputs
+nai upscale --image ./small.png --blur 0 --out ./outputs
 ```
 
-`POST /ai/upscale` 호출 (`api.novelai.net`).
+`POST /ai/upscale` 호출 (`image.novelai.net`).
 
 ### `nai suggest-tags`
 
@@ -185,7 +187,7 @@ CLI 인자 + config + 프리셋
   → 검증 (zod)
   → payload 빌드 (v4+ 모델은 V4 프롬프트 객체 자동 생성)
   → POST /ai/generate-image
-  → 응답 스니핑 (ZIP → PNG 추출, 또는 raw PNG)
+  → ZIP, JSON, PNG, WebP에서 이미지 추출
   → 이미지 파일 + JSON 사이드카 메타데이터 저장
   → manifest.jsonl 기록 추가 (활성화 시)
 ```
@@ -195,8 +197,8 @@ CLI 인자 + config + 프리셋
 ```
 프롬프트 파일 로드 (prompts.txt, 한 줄에 하나, # 주석 무시)
   → 매트릭스 빌드: 프롬프트 × 모델 × 샘플러
-  → 배치 요약 출력 (작업 수)
-  → 제한된 동시실행으로 작업 실행 (p-limit 방식)
+  → 모든 작업 검증 및 각 생성 건의 사용자 승인
+  → 동시 실행 수 제한, 첫 오류 발생 시 남은 요청 중지
   → 각 작업: 검증 → 생성 → 출력 저장 → 매니페스트 기록
   → 최종 요약 출력 (성공/실패 수)
 ```
@@ -204,8 +206,8 @@ CLI 인자 + config + 프리셋
 ## 출력 파일
 
 각 생성마다 생성되는 파일:
-- **이미지**: `<output-dir>/<template>-<index>.png`
-- **JSON 사이드카**: `<output-dir>/<template>-<index>.json` (전체 요청 payload + 메타데이터)
+- **이미지**: `<output-dir>/<template>.png / .webp`
+- **JSON 사이드카**: `<output-dir>/<template>.json` (입력 이미지와 마스크를 제외한 요청 설정과 메타데이터)
 - **매니페스트** (조건부): `<output-dir>/manifest.jsonl` (생성당 JSON 한 줄, 추가 전용; 배치 실행 시 또는 config의 `manifestEnabled` 활성화 시 기록)
 
 매니페스트 엔트리 형태:
@@ -253,9 +255,9 @@ CLI 인자 + config + 프리셋
 - **파일 기반 저장**: JSON config, JSON 프리셋 파일, JSONL 매니페스트. 데이터베이스 없음.
 - **함수형 모듈 패턴**: 커맨드 핸들러가 순수 payload 빌더와 클라이언트 함수를 조합.
 - **도메인 격리**: `commands/`, `novelai/`, `config/`, `core/`, `preset/`, `io/` 분리 유지.
-- **응답 타입 스니핑**: ZIP/PNG/JSON을 단일 출력 계약으로 정규화.
+- **응답 타입 스니핑**: ZIP/PNG/WebP/JSON을 단일 출력 계약으로 정규화.
 - **데이터 중심 제약**: 모델/샘플러/해상도 테이블을 `novelai/models.ts`에서 중앙 관리.
 - **명시적 검증**: 유효하지 않은 조합은 API 호출 전에 차단.
 - **안전한 출력**: 결정적 파일명 + 덮어쓰기 방지.
-- **이중 호스트 지원**: 생성은 `image.novelai.net`, 업스케일/분류는 `api.novelai.net`.
+- 생성과 업스케일은 `image.novelai.net`을 사용한다. 업스케일 요청에는 모델, 이미지, 블러 값만 보낸다.
 - **V4 프롬프트 지원**: v4+ 모델에서 V4 프롬프트 객체 자동 생성.

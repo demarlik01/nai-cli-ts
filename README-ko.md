@@ -21,13 +21,44 @@ npm run build
 
 Node.js 18 이상 필요.
 
+## V5 빠른 시작
+
+이 브랜치의 기능은 소스에서 빌드한 뒤 `node dist/cli.js`로 실행한다. 아래 예시의 `nai`는 빌드 후 `npm link`로 연결한 명령이다. 기본 모델은 V4.5 Curated로 유지된다.
+
+```bash
+nai models
+nai generate --model v5-full --effort medium --prompt "a watercolor apple" --dry-run
+nai generate --model v5-curated --prompt "two cats, sticker" --characters cats.json --transparent
+nai usage --json
+```
+
+`nai models --json`과 `--dry-run`은 토큰 없이 쓸 수 있다. 실제 생성은 Anlas 또는 [Opus V5 사용량](https://journal.novelai.net/opus-usage-limit-explained/)을 소모할 수 있다. `usage`는 구독 API가 제공하는 값만 표시하고, 사용률 정보가 없으면 JSON에 `null`을 반환한다.
+
+`generate`, `img2img`, `inpaint`가 다음 옵션을 공유한다.
+
+- V5 기본값은 23스텝, CFG 7이다. [V5 Full Medium](https://docs.novelai.net/en/image/effort/)은 14스텝과 Euler Ancestral만 지원한다. `--effort medium`을 선택하면 사용자 지정 네거티브와 `--cfg-rescale`을 함께 사용할 수 없다.
+- `--format png|webp`, `--transparent`(V5), `--cfg-rescale 0.2`, `--text "文字"`, `--characters <file>`, `--preset <name>`, `--dry-run`을 사용할 수 있다. 프리셋에는 모델, Effort, 형식, 투명 배경과 수치 설정을 저장할 수 있다.
+- `--characters`에는 아래와 같은 JSON 배열 파일을 전달한다. 좌표는 0~1이며 모두 지정하거나 모두 생략한다. 자동 배치에는 `"two cats | white cat | black cat"`도 쓸 수 있다. V5는 최대 22명, V4 계열은 최대 6명이다.
+- 마스크와 원본 크기는 같아야 한다. V5 Curated 인페인팅은 경고 후 V4.5 Curated를 사용한다. V5 기능이 필요하면 `--model v5-full`을 지정한다.
+
+`cats.json`
+
+```json
+[
+  { "prompt": "small fluffy white cat", "x": 0.25, "y": 0.5 },
+  { "prompt": "small black cat", "x": 0.75, "y": 0.5 }
+]
+```
+
 ## 설정
+
+환경변수만 써도 된다. 파일에 저장할 때만 아래의 `set-token`을 실행한다. `config validate`는 읽기 전용이다.
 
 NovelAI API 토큰이 필요하다. [NovelAI](https://novelai.net)에서 구독 후 토큰을 발급받는다.
 
 ```bash
 # 토큰 설정
-nai config set-token <your-token>
+printf '%s' "$NAI_API_TOKEN" | nai config set-token --stdin
 
 # 설정 확인 (토큰은 마스킹됨)
 nai config show
@@ -64,7 +95,7 @@ nai config validate
 | `defaultOutputDir` | string | `./outputs` | 기본 출력 디렉토리 |
 | `defaultOutputTemplate` | string | — | 기본 출력 파일명 템플릿 |
 | `requestTimeoutMs` | number | `60000` | 요청 타임아웃 (ms) |
-| `maxRetries` | number | `3` | 최대 재시도 횟수 (0–10) |
+| `maxRetries` | number | `3` | GET만 재시도 (0–10). 생성 POST는 재전송하지 않음 |
 | `manifestEnabled` | boolean | — | 개별 생성 시 manifest 로깅 활성화 |
 | `debug` | boolean | `false` | 디버그 로깅 활성화 |
 
@@ -102,8 +133,8 @@ nai generate \
 | `--sampler <id>` | | 설정값 | 샘플러 ID |
 | `--width <number>` | | `1024` | 이미지 너비 (64의 배수) |
 | `--height <number>` | | `1024` | 이미지 높이 (64의 배수) |
-| `--steps <number>` | | `28` | 샘플링 스텝 수 (1–50) |
-| `--scale <number>` | | `5` | CFG 스케일 |
+| `--steps <number>` | | `28` (V5 23/14) | 샘플링 스텝 수 (1–50) |
+| `--scale <number>` | | `5` (V5 7) | CFG 스케일 |
 | `--seed <number>` | | 랜덤 | 시드 (0–4294967295) |
 | `--out <dir>` | | 설정값 | 출력 디렉토리 |
 | `--preset <name>` | | — | 저장된 프리셋 로드 |
@@ -118,6 +149,8 @@ nai generate \
 
 #### 배치 생성
 
+두 건 이상은 전송 전에 터미널에서 각 작업을 확인해야 한다. 한 건이라도 거절하면 전체가 취소된다. [공식 API 사용 지침](https://image.novelai.net/docs/)에 따라 무인 실행을 피하고, 미리보기에는 `--dry-run`을 사용한다.
+
 프롬프트 파일로 매트릭스 조합 일괄 생성:
 
 ```bash
@@ -129,7 +162,7 @@ nai generate \
   --concurrency 2
 
 # 조합 미리보기 (API 호출 없음)
-nai generate --prompts prompts.txt --models a,b --dry-run
+nai generate --prompts prompts.txt --models v5-curated,v5-full --dry-run
 ```
 
 #### 출력 템플릿
@@ -156,11 +189,10 @@ nai preset list
 # 프리셋 내용 보기
 nai preset show my-style
 
-# 프리셋 삭제
-nai preset delete my-style
-
 # 프리셋 사용 (CLI 플래그가 프리셋 값보다 우선)
 nai generate --preset my-style --prompt "1girl, blue hair"
+
+nai preset delete my-style
 ```
 
 프리셋은 `~/.config/nai-cli/presets/*.json`에 저장된다.
@@ -187,16 +219,16 @@ nai img2img \
 | `--negative <text>` | | — | 네거티브 프롬프트 |
 | `--model <id>` | | 설정값 | 모델 ID |
 | `--sampler <id>` | | 설정값 | 샘플러 ID |
-| `--width <number>` | | `1024` | 이미지 너비 |
-| `--height <number>` | | `1024` | 이미지 높이 |
-| `--steps <number>` | | `28` | 샘플링 스텝 수 |
-| `--scale <number>` | | `5` | CFG 스케일 |
+| `--width <number>` | | 원본 | 이미지 너비 |
+| `--height <number>` | | 원본 | 이미지 높이 |
+| `--steps <number>` | | `28` (V5 23/14) | 샘플링 스텝 수 |
+| `--scale <number>` | | `5` (V5 7) | CFG 스케일 |
 | `--seed <number>` | | 랜덤 | 시드 |
 | `--out <dir>` | | 설정값 | 출력 디렉토리 |
 
 ### `inpaint` — 인페인팅
 
-마스크 영역을 다시 그린다.
+마스크의 흰 영역을 다시 그린다. 원본과 마스크, 출력 크기는 모두 같아야 한다.
 
 ```bash
 nai inpaint \
@@ -216,10 +248,10 @@ nai inpaint \
 | `--negative <text>` | | — | 네거티브 프롬프트 |
 | `--model <id>` | | 설정값 | 모델 ID |
 | `--sampler <id>` | | 설정값 | 샘플러 ID |
-| `--width <number>` | | `1024` | 이미지 너비 |
-| `--height <number>` | | `1024` | 이미지 높이 |
-| `--steps <number>` | | `28` | 샘플링 스텝 수 |
-| `--scale <number>` | | `5` | CFG 스케일 |
+| `--width <number>` | | 원본 | 이미지 너비 |
+| `--height <number>` | | 원본 | 이미지 높이 |
+| `--steps <number>` | | `28` (V5 23/14) | 샘플링 스텝 수 |
+| `--scale <number>` | | `5` (V5 7) | CFG 스케일 |
 | `--seed <number>` | | 랜덤 | 시드 |
 | `--out <dir>` | | 설정값 | 출력 디렉토리 |
 
@@ -228,13 +260,14 @@ nai inpaint \
 이미지 해상도를 높인다.
 
 ```bash
-nai upscale --image input.png --scale 4 --out ./outputs/
+nai upscale --image input.png --blur 0 --out ./outputs/
 ```
 
 | 옵션 | 필수 | 기본값 | 설명 |
 |------|------|--------|------|
 | `--image <path>` | ✅ | — | 입력 이미지 경로 |
-| `--scale <number>` | | `4` | 업스케일 배율 |
+| `--model <id>` | | `v5-curated` | 업스케일 모델이 배율을 결정한다. 기존 `--scale`은 삭제한다. |
+| `--blur <number>` | | `0` | 0, 0.30, 0.35, 0.40, 0.45, 0.50 |
 | `--out <dir>` | | 설정값 | 출력 디렉토리 |
 
 ### `suggest-tags` — 태그 추천
@@ -259,7 +292,7 @@ nai suggest-tags --prompt "1girl" --format table --lang jp
 ### `config` — 설정 관리
 
 ```bash
-nai config set-token <token>   # API 토큰 저장
+printf '%s' "$NAI_API_TOKEN" | nai config set-token --stdin   # API 토큰 저장
 nai config show                # 설정 확인 (토큰 마스킹)
 nai config validate            # 설정 파일 검증
 ```
@@ -268,6 +301,9 @@ nai config validate            # 설정 파일 검증
 
 | 모델 | ID |
 |------|-----|
+| V5 Full | `nai-diffusion-5-full` (`v5-full`) |
+| V5 Full Medium | `nai-diffusion-5-full-medium` (`v5-full-medium`) |
+| V5 Curated | `nai-diffusion-5-curated` (`v5-curated`) |
 | V4.5 Curated | `nai-diffusion-4-5-curated` |
 | V4.5 Full | `nai-diffusion-4-5-full` |
 | V4 Full | `nai-diffusion-4-full` |
@@ -279,7 +315,7 @@ nai config validate            # 설정 파일 검증
 | V1 | `nai-diffusion` |
 | Safe Diffusion | `safe-diffusion` |
 
-V4/V4.5 모델은 자동으로 V4 프롬프트 구조(`v4_prompt`)를 사용한다.
+V4/V4.5/V5 모델은 자동으로 V4 프롬프트 구조(`v4_prompt`)를 사용한다.
 
 ## 샘플러
 
@@ -287,10 +323,12 @@ V4/V4.5 모델은 자동으로 V4 프롬프트 구조(`v4_prompt`)를 사용한�
 
 ## 출력
 
-- 이미지: `<model>-seed-<seed>-img-<n>.png` (또는 커스텀 템플릿)
+- 이미지: `<model>-seed-<seed>-img-<n>.png` / `.webp` (또는 커스텀 템플릿)
 - 메타데이터: `<model>-seed-<seed>-img-<n>.json`
 
 기본 출력 디렉토리는 `./outputs/` (설정에서 변경 가능).
+
+출력 JSON에는 프롬프트와 생성 설정이 포함된다. 입력 이미지와 마스크 원본은 제외한다. 같은 이름을 이미 사용 중이면 파일명에 번호를 붙인다.
 
 ### Manifest 로깅
 
