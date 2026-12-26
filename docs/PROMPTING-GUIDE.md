@@ -1,6 +1,6 @@
 # NovelAI Image Prompting Guide
 
-*Last updated: 2026-02-18*
+*Last updated: 2026-12-26*
 
 A comprehensive guide for crafting effective NovelAI image generation prompts. Designed for both human users and AI agents.
 
@@ -32,14 +32,25 @@ A comprehensive guide for crafting effective NovelAI image generation prompts. D
 
 ---
 
+## Prompting V5
+
+[V5](https://docs.novelai.net/en/image/models/) supports English and Japanese prompts as well as tags. Use `--transparent` for a transparent background. Use `--text` to add a final `Text:` block. Automatic quote expansion and automatic quality tags are web UI features.
+
+```bash
+nai generate --model v5-curated --prompt "白い猫の水彩画" --transparent --dry-run
+nai generate --model v5-full --prompt "handwritten cafe menu" --text "Coffee" --dry-run
+```
+
 ## Model Overview
 
 ### Current Models
 
 | Model ID | Name | Description |
 |----------|------|-------------|
-| `nai-diffusion-4-5-curated` | V4.5 Curated | Latest model. Cleaner, safer dataset. Best for general use. |
-| `nai-diffusion-4-5-full` | V4.5 Full | Latest model. Broader dataset, more versatile. Try when Curated can't do something. |
+| `v5-full` | V5 Full | Use `--effort medium` for 14 steps with Euler Ancestral. |
+| `v5-curated` | V5 Curated | Natural language, transparent backgrounds and free character placement. |
+| `nai-diffusion-4-5-curated` | V4.5 Curated | Cleaner, safer dataset. Best for general use. |
+| `nai-diffusion-4-5-full` | V4.5 Full | Broader dataset, more versatile. Try when Curated can't do something. |
 | `nai-diffusion-4-curated` | V4 Curated | Previous gen. Original model (not based on SD). |
 | `nai-diffusion-4-full` | V4 Full | Previous gen, broader dataset than V4 Curated. |
 | `nai-diffusion-3` | Anime V3 | Based on SDXL. Tag order strongly affects output. |
@@ -120,7 +131,7 @@ NovelAI's anime models are trained on data tagged with the [Danbooru](https://da
 
 - Lowercase, underscore-separated (but commas between tags): `long_hair` → type as `long hair`
 - NovelAI's prompt box auto-suggests known tags with familiarity indicators
-- V4+ uses T5 tokenizer: **prompts are case-sensitive**. Use lowercase for Danbooru tags.
+- V4 and V4.5 use the T5 tokenizer: **prompts are case-sensitive**. Use lowercase for Danbooru tags.
 
 ### Major Tag Categories
 
@@ -317,7 +328,7 @@ lowres, {bad}, error, fewer, extra, missing, worst quality, jpeg artifacts, bad 
 
 ## Multi-Character Prompting
 
-Available on V4+ models. Supports up to 6 characters.
+V4 and V4.5 support up to six characters. V5 supports up to 22.
 
 ### Syntax
 
@@ -347,7 +358,7 @@ Prefix action tags with `source#`, `target#`, or `mutual#`:
 
 ### Position Control
 
-💡 The NovelAI web UI provides a **5×5 grid** for positioning each character. While this is a UI feature (not available in API/CLI), it helps control where characters appear in the composition. Characters default to left-to-right order based on prompt order.
+V4 and V4.5 use a 5×5 grid. V5 supports free positioning. Supply normalized `x` and `y` values in a `--characters` JSON file as shown in the [README](../README.md).
 
 ### Example
 
@@ -528,7 +539,11 @@ Special-purpose tools for targeted edits:
 
 ## Anlas & Cost Tips
 
-### Opus Subscriber Free Generation
+### V5 allowance
+
+[Opus V5 usage](https://journal.novelai.net/opus-usage-limit-explained/) is capped separately. Check your balance with `nai usage`. Use negative emphasis for [Medium effort](https://docs.novelai.net/en/image/effort/), which disables custom negatives.
+
+### V4.5 · Opus Subscriber Free Generation
 
 Opus subscribers get **free generations** when ALL conditions are met:
 - Resolution ≤ Normal size (e.g., 832×1216)

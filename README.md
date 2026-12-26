@@ -13,7 +13,7 @@ npm install -g nai-cli
 Or build from source:
 
 ```bash
-git clone https://github.com/demarlik01-ai/nai-cli-ts.git
+git clone https://github.com/demarlik01/nai-cli-ts.git
 cd nai-cli-ts
 npm install
 npm run build
@@ -21,13 +21,44 @@ npm run build
 
 Requires Node.js >= 18.
 
+## V5 quick start
+
+Check for version 0.3.0 or later with `nai --version`. For a source build, use `node dist/cli.js` or run `npm link` after building to use `nai`. V4.5 Curated remains the default.
+
+```bash
+nai models
+nai generate --model v5-full --effort medium --prompt "a watercolor apple" --dry-run
+nai generate --model v5-curated --prompt "two cats, sticker" --characters cats.json --transparent
+nai usage --json
+```
+
+`nai models --json` and `--dry-run` work offline without a token. Generation may consume Anlas or [Opus V5 allowance](https://journal.novelai.net/opus-usage-limit-explained/). The usage command returns `null` for usage data missing from the subscription response.
+
+`generate`, `img2img` and `inpaint` share these options.
+
+- The V5 defaults are 23 steps and CFG 7. [V5 Full Medium](https://docs.novelai.net/en/image/effort/) requires 14 steps and Euler Ancestral. With `--effort medium`, omit custom negatives and `--cfg-rescale`.
+- Use `--format png|webp`, `--transparent` (V5), `--cfg-rescale 0.2`, `--text "文字"`, `--characters <file>`, `--preset <name>` and `--dry-run`. Presets can store the model, effort, format, transparency and numeric options.
+- Supply a JSON array as shown below for `--characters`. Use coordinates from 0 to 1 for all characters or omit them all. For automatic placement, try `"two cats | white cat | black cat"`. V5 supports up to 22 characters and V4 supports up to six.
+- Match the mask dimensions to the source. V5 Curated inpainting warns and uses V4.5 Curated. Select `--model v5-full` for native V5 inpainting.
+
+`cats.json`
+
+```json
+[
+  { "prompt": "small fluffy white cat", "x": 0.25, "y": 0.5 },
+  { "prompt": "small black cat", "x": 0.75, "y": 0.5 }
+]
+```
+
 ## Configuration
+
+The environment variable alone is sufficient. Use the `set-token` example only to persist it. Validation is read-only.
 
 A NovelAI API token is required. Subscribe at [NovelAI](https://novelai.net) and obtain your token.
 
 ```bash
 # Set token
-nai config set-token <your-token>
+printf '%s' "$NAI_API_TOKEN" | nai config set-token --stdin
 
 # Show config (token is redacted)
 nai config show
@@ -64,7 +95,7 @@ Location: `~/.config/nai-cli/config.json` (respects `XDG_CONFIG_HOME`)
 | `defaultOutputDir` | string | `./outputs` | Default output directory |
 | `defaultOutputTemplate` | string | — | Default output filename template |
 | `requestTimeoutMs` | number | `60000` | Request timeout in ms |
-| `maxRetries` | number | `3` | Max retry count (0–10) |
+| `maxRetries` | number | `3` | GET retries only (0–10). Generation POST requests are never replayed |
 | `manifestEnabled` | boolean | — | Enable manifest logging for non-batch runs |
 | `debug` | boolean | `false` | Enable debug logging |
 
@@ -102,8 +133,8 @@ nai generate \
 | `--sampler <id>` | | Config default | Sampler ID |
 | `--width <number>` | | `1024` | Image width (multiple of 64) |
 | `--height <number>` | | `1024` | Image height (multiple of 64) |
-| `--steps <number>` | | `28` | Sampling steps (1–50) |
-| `--scale <number>` | | `5` | CFG scale |
+| `--steps <number>` | | `28` (V5 23/14) | Sampling steps (1–50) |
+| `--scale <number>` | | `5` (V5 7) | CFG scale |
 | `--seed <number>` | | Random | Seed (0–4294967295) |
 | `--out <dir>` | | Config default | Output directory |
 | `--preset <name>` | | — | Load options from a saved preset |
@@ -118,6 +149,8 @@ Either `--prompt` or `--prompts` is required.
 
 #### Batch Generation
 
+For two or more jobs, approve each request interactively before dispatch. Declining one cancels the entire run. Follow the [API usage guidelines](https://image.novelai.net/docs/) and use `--dry-run` for unattended previews.
+
 Generate multiple images from a prompt file with matrix combinations:
 
 ```bash
@@ -129,7 +162,7 @@ nai generate \
   --concurrency 2
 
 # Dry run to preview jobs
-nai generate --prompts prompts.txt --models a,b --dry-run
+nai generate --prompts prompts.txt --models v5-curated,v5-full --dry-run
 ```
 
 #### Output Templates
@@ -156,11 +189,10 @@ nai preset list
 # Show preset contents
 nai preset show my-style
 
-# Delete a preset
-nai preset delete my-style
-
 # Use a preset (CLI flags override preset values)
 nai generate --preset my-style --prompt "1girl, blue hair"
+
+nai preset delete my-style
 ```
 
 Presets are stored in `~/.config/nai-cli/presets/*.json`.
@@ -187,16 +219,16 @@ nai img2img \
 | `--negative <text>` | | — | Negative prompt |
 | `--model <id>` | | Config default | Model ID |
 | `--sampler <id>` | | Config default | Sampler ID |
-| `--width <number>` | | `1024` | Image width |
-| `--height <number>` | | `1024` | Image height |
-| `--steps <number>` | | `28` | Sampling steps |
-| `--scale <number>` | | `5` | CFG scale |
+| `--width <number>` | | Input size | Image width |
+| `--height <number>` | | Input size | Image height |
+| `--steps <number>` | | `28` (V5 23/14) | Sampling steps |
+| `--scale <number>` | | `5` (V5 7) | CFG scale |
 | `--seed <number>` | | Random | Seed |
 | `--out <dir>` | | Config default | Output directory |
 
 ### `inpaint` — Inpainting
 
-Regenerate masked region of an image.
+Redraw the white area of the mask. Source, mask and output must have identical dimensions.
 
 ```bash
 nai inpaint \
@@ -216,10 +248,10 @@ nai inpaint \
 | `--negative <text>` | | — | Negative prompt |
 | `--model <id>` | | Config default | Model ID |
 | `--sampler <id>` | | Config default | Sampler ID |
-| `--width <number>` | | `1024` | Image width |
-| `--height <number>` | | `1024` | Image height |
-| `--steps <number>` | | `28` | Sampling steps |
-| `--scale <number>` | | `5` | CFG scale |
+| `--width <number>` | | Input size | Image width |
+| `--height <number>` | | Input size | Image height |
+| `--steps <number>` | | `28` (V5 23/14) | Sampling steps |
+| `--scale <number>` | | `5` (V5 7) | CFG scale |
 | `--seed <number>` | | Random | Seed |
 | `--out <dir>` | | Config default | Output directory |
 
@@ -228,13 +260,14 @@ nai inpaint \
 Upscale an image.
 
 ```bash
-nai upscale --image input.png --scale 4 --out ./outputs/
+nai upscale --image input.png --blur 0 --out ./outputs/
 ```
 
 | Option | Required | Default | Description |
 |--------|----------|---------|-------------|
 | `--image <path>` | ✅ | — | Input image path |
-| `--scale <number>` | | `4` | Upscale factor |
+| `--model <id>` | | `v5-curated` | The upscaler selects the factor. Remove the old `--scale` flag. |
+| `--blur <number>` | | `0` | 0, 0.30, 0.35, 0.40, 0.45, 0.50 |
 | `--out <dir>` | | Config default | Output directory |
 
 ### `suggest-tags` — Tag Suggestion
@@ -259,7 +292,7 @@ nai suggest-tags --prompt "1girl" --format table --lang jp
 ### `config` — Configuration Management
 
 ```bash
-nai config set-token <token>   # Save API token
+printf '%s' "$NAI_API_TOKEN" | nai config set-token --stdin   # Save API token
 nai config show                # Show config (token redacted)
 nai config validate            # Validate config file
 ```
@@ -268,6 +301,9 @@ nai config validate            # Validate config file
 
 | Model | ID |
 |-------|-----|
+| V5 Full | `nai-diffusion-5-full` (`v5-full`) |
+| V5 Full Medium | `nai-diffusion-5-full-medium` (`v5-full-medium`) |
+| V5 Curated | `nai-diffusion-5-curated` (`v5-curated`) |
 | V4.5 Curated | `nai-diffusion-4-5-curated` |
 | V4.5 Full | `nai-diffusion-4-5-full` |
 | V4 Full | `nai-diffusion-4-full` |
@@ -279,7 +315,7 @@ nai config validate            # Validate config file
 | V1 | `nai-diffusion` |
 | Safe Diffusion | `safe-diffusion` |
 
-V4/V4.5 models automatically use the V4 prompt structure (`v4_prompt`).
+V4/V4.5/V5 models automatically use the V4 prompt structure (`v4_prompt`).
 
 ## Samplers
 
@@ -287,10 +323,12 @@ V4/V4.5 models automatically use the V4 prompt structure (`v4_prompt`).
 
 ## Output
 
-- Image: `<model>-seed-<seed>-img-<n>.png` (or custom template)
+- Image: `<model>-seed-<seed>-img-<n>.png` / `.webp` (or custom template)
 - Metadata: `<model>-seed-<seed>-img-<n>.json`
 
 Default output directory is `./outputs/` (configurable).
+
+Saved JSON contains prompts and settings. Input images and masks are omitted. Filename collisions get a numeric suffix.
 
 ### Manifest Logging
 

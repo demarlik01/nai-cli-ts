@@ -1,6 +1,6 @@
 # NovelAI 이미지 프롬프트 가이드
 
-*Last updated: 2026-02-18*
+*Last updated: 2026-12-26*
 
 NovelAI 이미지 생성을 위한 종합 프롬프트 가이드입니다. 사람과 AI 에이전트 모두를 위해 작성되었습니다.
 
@@ -32,14 +32,25 @@ NovelAI 이미지 생성을 위한 종합 프롬프트 가이드입니다. 사�
 
 ---
 
+## V5 프롬프트
+
+[V5](https://docs.novelai.net/en/image/models/)는 영어와 일본어 자연어, 태그를 지원한다. 투명 배경은 `--transparent`로 요청하고, 이미지에 넣을 문구는 `--text`로 지정한다. 이 옵션은 프롬프트 맨 끝에 `Text:` 블록을 만든다. CLI는 웹 UI의 따옴표 변환과 자동 품질 태그를 적용하지 않는다.
+
+```bash
+nai generate --model v5-curated --prompt "白い猫の水彩画" --transparent --dry-run
+nai generate --model v5-full --prompt "handwritten cafe menu" --text "Coffee" --dry-run
+```
+
 ## 모델 개요
 
 ### 현재 모델
 
 | 모델 ID | 이름 | 설명 |
 |---------|------|------|
-| `nai-diffusion-4-5-curated` | V4.5 Curated | 최신 모델. 깔끔하고 안전한 데이터셋. 범용 추천. |
-| `nai-diffusion-4-5-full` | V4.5 Full | 최신 모델. 더 넓은 데이터셋. Curated로 안 될 때 사용. |
+| `v5-full` | V5 Full | `--effort medium`으로 14스텝, Euler Ancestral 선택 가능. |
+| `v5-curated` | V5 Curated | 자연어와 투명 배경, 자유로운 캐릭터 위치 지정 지원. |
+| `nai-diffusion-4-5-curated` | V4.5 Curated | 깔끔하고 안전한 데이터셋. 범용 추천. |
+| `nai-diffusion-4-5-full` | V4.5 Full | 더 넓은 데이터셋. Curated로 안 될 때 사용. |
 | `nai-diffusion-4-curated` | V4 Curated | 이전 세대. NovelAI 자체 개발 모델. |
 | `nai-diffusion-4-full` | V4 Full | 이전 세대, V4 Curated보다 넓은 데이터셋. |
 | `nai-diffusion-3` | Anime V3 | SDXL 기반. 태그 순서가 결과에 큰 영향. |
@@ -120,7 +131,7 @@ NovelAI의 애니메이션 모델은 [Danbooru](https://danbooru.donmai.us/) 태
 
 - 소문자, 언더스코어 구분 (프롬프트에서는 쉼표로 구분): `long_hair` → `long hair`로 입력
 - NovelAI 프롬프트 창에서 자동 완성 제안과 인지도 표시
-- V4+는 T5 토크나이저 사용: **대소문자를 구분합니다**. Danbooru 태그는 소문자로 입력.
+- V4와 V4.5는 T5 토크나이저 사용: **대소문자를 구분합니다**. Danbooru 태그는 소문자로 입력.
 
 ### 주요 태그 카테고리
 
@@ -317,7 +328,7 @@ lowres, {bad}, error, fewer, extra, missing, worst quality, jpeg artifacts, bad 
 
 ## 멀티 캐릭터 프롬프팅
 
-V4+ 모델에서 사용 가능. 최대 6명까지 지원.
+V4 및 V4.5에서는 최대 6명, V5에서는 최대 22명까지 지원한다.
 
 ### 문법
 
@@ -347,7 +358,7 @@ V4+ 모델에서 사용 가능. 최대 6명까지 지원.
 
 ### 위치 제어
 
-💡 NovelAI 웹 UI는 각 캐릭터의 위치를 지정할 수 있는 **5×5 그리드**를 제공합니다. UI 기능(API/CLI에서는 직접 사용 불가)이지만, 캐릭터 배치를 제어하는 데 유용합니다. 기본적으로 프롬프트 순서에 따라 왼쪽→오른쪽으로 배치됩니다.
+V4와 V4.5는 5×5 격자, V5는 자유 배치를 지원한다. `--characters` JSON 파일의 각 항목에 `x`와 `y`를 0에서 1 사이로 지정한다. 예시는 [README](../README-ko.md)를 참고한다.
 
 ### 예시
 
@@ -528,7 +539,11 @@ NovelAI는 프롬프트 내 인라인 랜덤 선택을 지원합니다:
 
 ## Anlas & 비용 절약 팁
 
-### Opus 구독자 무료 생성
+### V5 사용량
+
+[Opus V5 사용량](https://journal.novelai.net/opus-usage-limit-explained/)은 별도로 제한된다. `nai usage`로 잔액을 조회한다. [Medium](https://docs.novelai.net/en/image/effort/)에서는 `--negative` 대신 음수 강조를 사용할 수 있다.
+
+### V4.5 · Opus 구독자 무료 생성
 
 Opus 구독자는 **아래 조건을 모두 충족**하면 무료로 생성할 수 있습니다:
 - 해상도 ≤ Normal 사이즈 (예: 832×1216)

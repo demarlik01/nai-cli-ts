@@ -8,17 +8,19 @@ nai-cli/
 │   ├── cli.ts                      # Entry point, commander wiring, global flags
 │   ├── commands/
 │   │   ├── generate.ts             # text-to-image with batch/concurrency/dry-run
-│   │   ├── img2img.ts              # image-to-image (action=img2img)
-│   │   ├── inpaint.ts              # inpainting (action=infill)
+│   │   ├── generation.ts           # shared options, model resolution, validation and dispatch
+│   │   ├── edit.ts                 # img2img / inpaint
 │   │   ├── upscale.ts              # /ai/upscale
 │   │   ├── suggest-tags.ts         # /ai/generate-image/suggest-tags
 │   │   ├── preset.ts               # save/load/list/delete generation presets
 │   │   ├── config.ts               # get/set/init token and defaults
-│   │   └── models.ts               # (stub, not yet registered)
+│   │   ├── models.ts               # local model capabilities
+│   │   └── usage.ts                # GET /user/subscription
 │   ├── core/
 │   │   ├── context.ts              # runtime context (config + logger + clock)
 │   │   ├── errors.ts               # typed CLI/API error hierarchy
 │   │   ├── output.ts               # path naming, JSON sidecar, safe writes
+│   │   ├── options.ts              # numeric option parsers
 │   │   ├── validate.ts             # zod schemas + cross-field validation
 │   │   ├── batch.ts                # prompt-file loading, batch matrix, concurrency runner
 │   │   ├── manifest.ts             # manifest.jsonl append-only logging
@@ -32,9 +34,9 @@ nai-cli/
 │   │   └── store.ts                # save/load/list/delete preset JSON files
 │   ├── novelai/
 │   │   ├── client.ts               # fetch wrapper + auth + retries + exponential backoff
-│   │   ├── endpoints.ts            # dual-host endpoint registry (image.novelai.net + api.novelai.net)
+│   │   ├── endpoints.ts            # image.novelai.net
 │   │   ├── models.ts               # model IDs, sampler IDs, generation constraints
-│   │   ├── response.ts             # zip/json/png sniffing and normalization
+│   │   ├── response.ts             # zip/json/png/webp sniffing and normalization
 │   │   └── payload/
 │   │       ├── generate.ts         # payload builders for generate/img2img/infill (v4 prompt support)
 │   │       ├── generate.test.ts    # unit tests for payload builders
@@ -61,9 +63,9 @@ CLI (commander)
        ├─ preset/store.ts          — load preset defaults (if --preset given)
        ├─ core/batch.ts            — expand prompt file × models × samplers matrix
        ├─ novelai/payload/*        — build request envelope
-       ├─ novelai/client.ts        — HTTP call with retries
+       ├─ novelai/client.ts        — only GET retries, one attempt for POST
        │    └─ novelai/endpoints.ts
-       ├─ novelai/response.ts      — normalize ZIP/PNG/JSON response
+       ├─ novelai/response.ts      — normalize ZIP/PNG/WebP/JSON response
        │    └─ io/zip.ts, io/image.ts
        ├─ core/output.ts           — write images + JSON sidecar
        │    └─ core/template.ts    — resolve filename template
@@ -121,10 +123,10 @@ Maps to `POST /ai/generate-image` with `action=infill`.
 ### `nai upscale`
 
 ```bash
-nai upscale --image ./small.png --scale 4 --out ./outputs
+nai upscale --image ./small.png --blur 0 --out ./outputs
 ```
 
-Maps to `POST /ai/upscale` (on `api.novelai.net`).
+Maps to `POST /ai/upscale` (on `image.novelai.net`).
 
 ### `nai suggest-tags`
 
@@ -185,7 +187,7 @@ CLI args + config + preset
   → validate (zod)
   → build payload (with V4 prompt for v4+ models)
   → POST /ai/generate-image
-  → sniff response (ZIP → extract PNGs, or raw PNG)
+  → extract PNG or WebP bytes from ZIP, JSON or direct image responses
   → write image files + JSON sidecar metadata
   → append manifest.jsonl (if enabled)
 ```
@@ -195,8 +197,8 @@ CLI args + config + preset
 ```
 Load prompt file (prompts.txt, one per line, # comments skipped)
   → build matrix: prompts × models × samplers
-  → print batch summary (job count)
-  → run jobs with bounded concurrency (p-limit style)
+  → validate all jobs and collect individual approvals before dispatch
+  → limit concurrency and stop scheduling after the first error
   → each job: validate → generate → write output → append manifest
   → print final summary (success/fail counts)
 ```
@@ -204,8 +206,8 @@ Load prompt file (prompts.txt, one per line, # comments skipped)
 ## Output Files
 
 Each generation produces:
-- **Image**: `<output-dir>/<template>-<index>.png`
-- **JSON sidecar**: `<output-dir>/<template>-<index>.json` (full request payload + metadata)
+- **Image**: `<output-dir>/<template>.png / .webp`
+- **JSON sidecar**: `<output-dir>/<template>.json` (request settings without image or mask bytes)
 - **Manifest** (conditional): `<output-dir>/manifest.jsonl` (one JSON line per generation, append-only; written during batch runs or when `manifestEnabled` is set in config)
 
 Manifest entry shape:
@@ -253,9 +255,9 @@ All errors are caught at the top level and printed as `[CODE] message`. Stack tr
 - **File-based storage**: JSON config, JSON preset files, JSONL manifest. No database.
 - **Functional module pattern**: command handlers compose pure payload builders and client functions.
 - **Domain isolation**: `commands/`, `novelai/`, `config/`, `core/`, `preset/`, `io/` stay decoupled.
-- **Response-type sniffing**: normalize ZIP/PNG/JSON to a single output contract.
+- **Response-type sniffing**: normalize ZIP/PNG/WebP/JSON to a single output contract.
 - **Data-driven constraints**: model/sampler/resolution tables centralized in `novelai/models.ts`.
 - **Explicit validation**: reject invalid combinations before API call.
 - **Safe output**: deterministic naming + no accidental overwrite.
-- **Dual-host support**: `image.novelai.net` for generation, `api.novelai.net` for upscale/classify.
+- Generation and upscaling use `image.novelai.net`. Upscale sends only the model, image and declared blur sigma.
 - **V4 prompt support**: automatic V4 prompt object construction for v4+ models.

@@ -1,13 +1,24 @@
 {
   "name": "nai-cli",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "NovelAI image generation CLI",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/demarlik01/nai-cli-ts.git"
+  },
+  "files": [
+    "dist/**/*.js",
+    "!dist/**/*.test.js",
+    "README-ko.md",
+    "docs/*.md"
+  ],
   "type": "module",
   "bin": {
     "nai": "dist/cli.js"
   },
   "scripts": {
     "build": "tsc",
+    "prepack": "npm run build",
     "test": "vitest run",
     "start": "node dist/cli.js"
   },

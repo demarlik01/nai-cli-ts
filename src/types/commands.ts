@@ -1,5 +1,3 @@
-import type { ModelId, SamplerId } from "../novelai/models.js";
-
 export interface GlobalCliOptions {
   debug?: boolean;
   config?: string;
@@ -8,12 +6,18 @@ export interface GlobalCliOptions {
 export interface GenerateCommandOptions {
   prompt?: string;
   negative?: string;
-  model?: ModelId;
-  sampler?: SamplerId;
+  model?: string;
+  sampler?: string;
   width?: number;
   height?: number;
   steps?: number;
   scale?: number;
+  cfgRescale?: number;
+  effort?: "medium" | "high";
+  transparent?: boolean;
+  format?: "png" | "webp";
+  characters?: string;
+  text?: string;
   seed?: number;
   out?: string;
   preset?: string;
@@ -25,47 +29,17 @@ export interface GenerateCommandOptions {
   dryRun?: boolean;
 }
 
-export interface Img2ImgCommandOptions {
-  image: string;
+export interface EditCommandOptions extends GenerateCommandOptions {
   prompt: string;
-  strength: number;
-  noise: number;
-  negative?: string;
-  model?: ModelId;
-  sampler?: SamplerId;
-  width?: number;
-  height?: number;
-  steps?: number;
-  scale?: number;
-  seed?: number;
-  out?: string;
-}
-
-export interface InpaintCommandOptions {
   image: string;
-  mask: string;
-  prompt: string;
+  mask?: string;
   strength: number;
-  negative?: string;
-  model?: ModelId;
-  sampler?: SamplerId;
-  width?: number;
-  height?: number;
-  steps?: number;
-  scale?: number;
-  seed?: number;
-  out?: string;
-}
-
-export interface UpscaleCommandOptions {
-  image: string;
-  scale?: number;
-  out?: string;
+  noise?: number;
 }
 
 export interface SuggestTagsCommandOptions {
   prompt: string;
-  model?: ModelId;
+  model?: string;
   lang?: "en" | "jp";
   format?: "json" | "table";
 }

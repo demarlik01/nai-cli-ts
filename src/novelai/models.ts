@@ -1,6 +1,9 @@
 import { z } from "zod";
 
 export const MODEL_IDS = [
+  "nai-diffusion-5-full",
+  "nai-diffusion-5-full-medium",
+  "nai-diffusion-5-curated",
   "nai-diffusion-4-5-curated",
   "nai-diffusion-4-5-full",
   "nai-diffusion-4-full",
@@ -14,7 +17,18 @@ export const MODEL_IDS = [
 ] as const;
 
 export type ModelId = (typeof MODEL_IDS)[number];
-export const modelIdSchema = z.enum(MODEL_IDS);
+export const MODEL_ALIASES = new Map<string, ModelId>([
+  ["v5-full", "nai-diffusion-5-full"],
+  ["v5-curated", "nai-diffusion-5-curated"],
+  ["v5-full-medium", "nai-diffusion-5-full-medium"],
+]);
+
+export const modelIdSchema = z.preprocess(
+  (value) => (typeof value === "string" ? (MODEL_ALIASES.get(value) ?? value) : value),
+  z.enum(MODEL_IDS),
+);
+export const effortSchema = z.enum(["medium", "high"]);
+export const imageFormatSchema = z.enum(["png", "webp"]);
 
 export const SAMPLER_IDS = [
   "k_euler",
@@ -24,60 +38,51 @@ export const SAMPLER_IDS = [
   "k_dpmpp_sde",
   "ddim",
 ] as const;
-
 export type SamplerId = (typeof SAMPLER_IDS)[number];
 export const samplerIdSchema = z.enum(SAMPLER_IDS);
 
 export const DEFAULT_MODEL: ModelId = "nai-diffusion-4-5-curated";
 export const DEFAULT_SAMPLER: SamplerId = "k_euler_ancestral";
 
-export interface GenerationConstraints {
-  widthMultiple: number;
-  heightMultiple: number;
-  minWidth: number;
-  maxWidth: number;
-  minHeight: number;
-  maxHeight: number;
-  minSteps: number;
-  maxSteps: number;
+const legacy = { paramsVersion: 3, maxCharacters: 0, alpha: false, steps: 28, scale: 5, medium: false };
+const v4 = { ...legacy, maxCharacters: 6 };
+const v5 = { paramsVersion: 4, maxCharacters: 22, alpha: true, steps: 23, scale: 7, medium: false };
+export const MODEL_PROFILES = {
+  "nai-diffusion-5-full": v5,
+  "nai-diffusion-5-full-medium": { ...v5, medium: true, steps: 14 },
+  "nai-diffusion-5-curated": v5,
+  "nai-diffusion-4-5-curated": v4,
+  "nai-diffusion-4-5-full": v4,
+  "nai-diffusion-4-full": v4,
+  "nai-diffusion-4-curated": v4,
+  "nai-diffusion-3": legacy,
+  "nai-diffusion-3-inpainting": legacy,
+  "nai-diffusion-furry-3": legacy,
+  "nai-diffusion-2": legacy,
+  "nai-diffusion": legacy,
+  "safe-diffusion": legacy,
+} satisfies Record<ModelId, typeof legacy>;
+
+// Curated currently uses the V4.5 Curated inpainting pipeline, including its limits.
+export function inpaintBase(model: ModelId): ModelId {
+  return model === "nai-diffusion-5-curated" ? "nai-diffusion-4-5-curated" : model;
 }
 
-const DEFAULT_CONSTRAINTS: GenerationConstraints = {
-  widthMultiple: 64,
-  heightMultiple: 64,
-  minWidth: 64,
-  maxWidth: 4096,
-  minHeight: 64,
-  maxHeight: 4096,
-  minSteps: 1,
-  maxSteps: 50,
-};
-
-const MODEL_CONSTRAINTS: Record<ModelId, GenerationConstraints> = {
-  "nai-diffusion-4-5-curated": DEFAULT_CONSTRAINTS,
-  "nai-diffusion-4-5-full": DEFAULT_CONSTRAINTS,
-  "nai-diffusion-4-full": DEFAULT_CONSTRAINTS,
-  "nai-diffusion-4-curated": DEFAULT_CONSTRAINTS,
-  "nai-diffusion-3": DEFAULT_CONSTRAINTS,
-  "nai-diffusion-3-inpainting": DEFAULT_CONSTRAINTS,
-  "nai-diffusion-furry-3": DEFAULT_CONSTRAINTS,
-  "nai-diffusion-2": DEFAULT_CONSTRAINTS,
-  "nai-diffusion": DEFAULT_CONSTRAINTS,
-  "safe-diffusion": DEFAULT_CONSTRAINTS,
-};
-
-export function isModelId(value: string): value is ModelId {
-  return modelIdSchema.safeParse(value).success;
+export function inpaintId(model: ModelId): string {
+  if (model === "nai-diffusion-3-inpainting") return model;
+  return `${inpaintBase(model)}-inpainting`;
 }
 
-export function isSamplerId(value: string): value is SamplerId {
-  return samplerIdSchema.safeParse(value).success;
-}
-
-export function getGenerationConstraints(model: ModelId): GenerationConstraints {
-  return MODEL_CONSTRAINTS[model];
-}
-
-export function isV4Model(model: string): boolean {
-  return model.startsWith("nai-diffusion-4");
+export function getGenerationConstraints(model: ModelId) {
+  const medium = MODEL_PROFILES[model].medium;
+  return {
+    widthMultiple: 64,
+    heightMultiple: 64,
+    minWidth: 64,
+    maxWidth: 4096,
+    minHeight: 64,
+    maxHeight: 4096,
+    minSteps: medium ? 14 : 1,
+    maxSteps: medium ? 14 : 50,
+  };
 }

@@ -1,6 +1,7 @@
 import { Command } from "commander";
+import { text } from "node:stream/consumers";
 
-import { loadConfig, saveConfig, updateConfig } from "../config/store.js";
+import { loadConfig, updateConfig } from "../config/store.js";
 import { ConfigError } from "../core/errors.js";
 import type { GlobalCliOptions } from "../types/commands.js";
 
@@ -29,11 +30,15 @@ export function registerConfigCommand(program: Command): void {
 
   config
     .command("set-token")
-    .argument("<token>", "NovelAI bearer token")
+    .argument("[token]", "NovelAI bearer token")
+    .option("--stdin", "Read a token from a pipe instead of a command argument")
     .description("Set API token in local config store")
-    .action(async (token: string, _options: unknown, command: Command) => {
+    .action(async (token: string | undefined, options: { stdin?: boolean }, command: Command) => {
       const globals = resolveGlobalOptions(command);
-      const trimmed = token.trim();
+      if (options.stdin && (token !== undefined || process.stdin.isTTY)) {
+        throw new ConfigError("Pipe one token to 'nai config set-token --stdin'.");
+      }
+      const trimmed = (options.stdin ? await text(process.stdin) : token ?? "").trim();
       if (!trimmed) {
         throw new ConfigError("Token cannot be empty.");
       }
@@ -79,7 +84,6 @@ export function registerConfigCommand(program: Command): void {
         );
       }
 
-      await saveConfig(loaded.config, { configPath: globals.config });
       console.log(`Config is valid: ${loaded.configPath}`);
     });
 }

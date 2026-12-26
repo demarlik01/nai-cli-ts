@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseNovelAiResponse } from "../../src/novelai/response.js";
+import { parseNovelAiResponse, parseImageResponse } from "../../src/novelai/response.js";
 
 interface ZipFixtureEntry {
   name: string;
@@ -67,11 +67,25 @@ function createStoredZip(entries: ZipFixtureEntry[]): Buffer {
 }
 
 describe("parseNovelAiResponse", () => {
+  it("recognizes WebP bytes inside a ZIP even when the extension is wrong", async () => {
+    const data = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64");
+    const zip = createStoredZip([{ name: "a.png", data }]);
+    expect(await parseImageResponse(new Response(new Uint8Array(zip)))).toMatchObject({
+      kind: "zip",
+      images: [{ name: "a.webp", data }],
+    });
+    expect(await parseImageResponse(new Response(data))).toMatchObject({ kind: "webp", image: data });
+  });
+
+  it.each([null, [], [{ image: "broken" }]])("rejects invalid image responses", async (images) => {
+    await expect(parseImageResponse(Response.json({ images }))).rejects.toThrow();
+  });
+
   it("normalizes zip responses into image and metadata file lists", async () => {
     const zipBuffer = createStoredZip([
       {
         name: "image_0.png",
-        data: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+        data: Buffer.from("89504e470d0a1a0a", "hex"),
       },
       {
         name: "meta.json",
@@ -79,7 +93,7 @@ describe("parseNovelAiResponse", () => {
       },
     ]);
 
-    const response = new Response(zipBuffer, {
+    const response = new Response(new Uint8Array(zipBuffer), {
       headers: { "content-type": "application/zip" },
     });
 
@@ -90,9 +104,9 @@ describe("parseNovelAiResponse", () => {
     }
 
     expect(parsed.images).toHaveLength(1);
-    expect(parsed.images[0].name).toBe("image_0.png");
+    expect(parsed.images[0]!.name).toBe("image_0.png");
     expect(parsed.metadataFiles).toHaveLength(1);
-    expect(parsed.metadataFiles[0].name).toBe("meta.json");
+    expect(parsed.metadataFiles[0]!.name).toBe("meta.json");
   });
 
   it("sniffs png responses even with generic content type", async () => {

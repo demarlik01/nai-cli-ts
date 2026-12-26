@@ -1,155 +1,55 @@
-import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { constants as fsConstants } from "node:fs";
-import { Command } from "commander";
-
-import { createRuntimeContext } from "../core/context.js";
-import { ConfigError, IoError, ValidationError } from "../core/errors.js";
-import { loadImageAsBase64, loadImageDimensions } from "../io/image.js";
-import { createNovelAiClient } from "../novelai/client.js";
+import type { Command } from "commander";
+import { createRuntimeContext, clientFor } from "../core/context.js";
+import { parseNumber } from "../core/options.js";
+import { ValidationError } from "../core/errors.js";
+import { imageItems, prepareOutputDir, saveImage } from "../core/output.js";
+import { loadImageFile, readImageDimensions } from "../io/image.js";
 import { ENDPOINTS } from "../novelai/endpoints.js";
 import { buildUpscalePayload } from "../novelai/payload/upscale.js";
-import { parseNovelAiResponse } from "../novelai/response.js";
-import type { GlobalCliOptions, UpscaleCommandOptions } from "../types/commands.js";
-
-function resolveGlobalOptions(command: Command): GlobalCliOptions {
-  const commandWithGlobals = command as Command & {
-    optsWithGlobals?: () => unknown;
-  };
-  const raw = commandWithGlobals.optsWithGlobals?.() ?? command.parent?.opts() ?? {};
-  return raw as GlobalCliOptions;
-}
-
-function parseIntegerOption(value: string, label: string): number {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isFinite(parsed)) {
-    throw new ValidationError(`${label} must be an integer.`);
-  }
-  return parsed;
-}
-
-function sanitizeToken(value: string): string {
-  const cleaned = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-  return cleaned || "upscaled";
-}
-
-async function pathExists(targetPath: string): Promise<boolean> {
-  try {
-    await access(targetPath, fsConstants.F_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function resolveAvailablePath(outputDir: string, baseName: string, extension: string): Promise<string> {
-  const candidate = path.join(outputDir, `${baseName}${extension}`);
-  if (!(await pathExists(candidate))) {
-    return candidate;
-  }
-
-  let suffix = 1;
-  while (true) {
-    const withSuffix = path.join(outputDir, `${baseName}-${suffix}${extension}`);
-    if (!(await pathExists(withSuffix))) {
-      return withSuffix;
-    }
-    suffix += 1;
-  }
-}
+import { parseImageResponse } from "../novelai/response.js";
 
 export function registerUpscaleCommand(program: Command): void {
   program
     .command("upscale")
-    .description("Upscale an input image")
-    .requiredOption("--image <path>", "Input image path")
-    .option("--scale <number>", "Upscale factor", (value: string) =>
-      parseIntegerOption(value, "scale"),
-    )
+    .description("Upscale an image using the model's native factor")
+    .requiredOption("--image <path>", "Input image")
+    .option("--model <id>", "Upscaler model", "nai-diffusion-5-curated")
+    .option("--blur <number>", "Declared blur sigma", parseNumber, 0)
+    .option("--scale <number>", "Removed by the API (omit this option)")
     .option("--out <dir>", "Output directory")
-    .action(async (options: UpscaleCommandOptions, command: Command) => {
-      const globals = resolveGlobalOptions(command);
-      const context = await createRuntimeContext({
-        debug: globals.debug,
-        configPath: globals.config,
-      });
-
-      if (!context.config.apiToken) {
-        throw new ConfigError(
-          "API token is not configured. Set it with 'nai config set-token <TOKEN>'.",
-        );
+    .option("--dry-run", "Preview without uploading the image")
+    .action(async (options, command: Command) => {
+      if (options.scale !== undefined) {
+        throw new ValidationError("The new upscaler selects its own factor. Remove --scale.");
       }
-
-      const scale = options.scale ?? 4;
-      if (!Number.isFinite(scale) || scale <= 0) {
-        throw new ValidationError("scale must be a positive integer.");
-      }
-
-      const inputImage = await loadImageAsBase64(options.image);
-      const dimensions = await loadImageDimensions(options.image);
+      const { config, debug } = command.optsWithGlobals();
+      const context = await createRuntimeContext({ configPath: config, debug });
+      const bytes = await loadImageFile(options.image);
+      const dimensions = readImageDimensions(bytes);
       const payload = buildUpscalePayload({
-        image: inputImage.base64,
-        width: dimensions.width,
-        height: dimensions.height,
-        scale,
+        image: bytes.toString("base64"),
+        model: options.model,
+        blur: options.blur,
       });
-
-      const client = createNovelAiClient({
-        token: context.config.apiToken,
-        timeoutMs: context.config.requestTimeoutMs,
-        maxRetries: context.config.maxRetries,
-        debug: context.debug,
-        onDebug: (message) => context.logger.debug(message),
-      });
-
-      const response = await client.postJson(
-        ENDPOINTS.upscale.path,
-        payload,
-        undefined,
-        ENDPOINTS.upscale.host,
-      );
-      const parsed = await parseNovelAiResponse(response);
-
-      if (parsed.kind === "json") {
-        console.log(JSON.stringify(parsed.data, null, 2));
+      if (options.dryRun) {
+        console.log(JSON.stringify({ ...payload, image: dimensions }, null, 2));
         return;
       }
-
-      const outputDir = options.out ?? context.config.defaultOutputDir;
-      await mkdir(outputDir, { recursive: true });
-
-      const sourceName = sanitizeToken(path.parse(options.image).name);
-      const items =
-        parsed.kind === "png"
-          ? [{ image: parsed.image, extension: ".png" }]
-          : parsed.images.map((entry) => ({
-              image: entry.data,
-              extension: path.extname(entry.name) || ".png",
-            }));
-
-      if (items.length === 0) {
-        throw new ValidationError("Upscale response did not contain any image files.");
-      }
-
-      for (const [index, item] of items.entries()) {
-        const baseName = `${sourceName}-upscale-x${scale}-img-${String(index + 1).padStart(2, "0")}`;
-        const imagePath = await resolveAvailablePath(outputDir, baseName, item.extension);
+      const dir = options.out ?? context.config.defaultOutputDir;
+      await prepareOutputDir(dir);
+      const response = await clientFor(context).postJson(ENDPOINTS.upscale.path, payload);
+      const items = imageItems(await parseImageResponse(response));
+      for (const { image, extension } of items) {
+        let base = `${path.parse(options.image).name}-upscale`;
         try {
-          await writeFile(imagePath, item.image);
-        } catch (error) {
-          if (error instanceof Error) {
-            throw new IoError(`Failed to write upscale output to '${imagePath}': ${error.message}`, {
-              cause: error,
-            });
-          }
-          throw new IoError(`Failed to write upscale output to '${imagePath}'.`);
+          const { width, height } = readImageDimensions(image);
+          base += `-${width}x${height}`;
+        } catch {
+          context.logger.debug("Could not read upscaled dimensions. Saving without size suffix.");
         }
-        console.log(imagePath);
+        const result = await saveImage(path.join(dir, base), extension, image);
+        console.log(result.imagePath);
       }
     });
 }
