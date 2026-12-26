@@ -13,7 +13,7 @@ npm install -g nai-cli
 Or build from source:
 
 ```bash
-git clone https://github.com/demarlik01-ai/nai-cli-ts.git
+git clone https://github.com/demarlik01/nai-cli-ts.git
 cd nai-cli-ts
 npm install
 npm run build
@@ -23,7 +23,7 @@ Requires Node.js >= 18.
 
 ## V5 quick start
 
-For this branch, build from source and use `node dist/cli.js` or run `npm link` after building to use `nai`. V4.5 Curated remains the default.
+Check for version 0.3.0 or later with `nai --version`. For a source build, use `node dist/cli.js` or run `npm link` after building to use `nai`. V4.5 Curated remains the default.
 
 ```bash
 nai models

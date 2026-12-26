@@ -13,7 +13,7 @@ npm install -g nai-cli
 또는 소스에서 빌드:
 
 ```bash
-git clone https://github.com/demarlik01-ai/nai-cli-ts.git
+git clone https://github.com/demarlik01/nai-cli-ts.git
 cd nai-cli-ts
 npm install
 npm run build
@@ -23,7 +23,7 @@ Node.js 18 이상 필요.
 
 ## V5 빠른 시작
 
-이 브랜치의 기능은 소스에서 빌드한 뒤 `node dist/cli.js`로 실행한다. 아래 예시의 `nai`는 빌드 후 `npm link`로 연결한 명령이다. 기본 모델은 V4.5 Curated로 유지된다.
+`nai --version`으로 0.3.0 이상인지 확인한다. 소스에서 빌드했다면 `node dist/cli.js`로 실행하거나 `npm link`로 `nai` 명령을 연결한다. 기본 모델은 V4.5 Curated로 유지된다.
 
 ```bash
 nai models

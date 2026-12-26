@@ -2,6 +2,7 @@
 
 import { Command, CommanderError } from "commander";
 import { realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import { registerConfigCommand } from "./commands/config.js";
@@ -14,11 +15,14 @@ import { registerSuggestTagsCommand } from "./commands/suggest-tags.js";
 import { registerUpscaleCommand } from "./commands/upscale.js";
 import { toCliError } from "./core/errors.js";
 
+const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
+
 export function buildProgram(): Command {
   const program = new Command();
 
   program
     .name("nai")
+    .version(version)
     .description("NovelAI image generation CLI")
     .option("--debug", "Enable debug logging")
     .option("--config <path>", "Path to config.json")
