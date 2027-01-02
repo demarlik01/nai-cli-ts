@@ -1,6 +1,6 @@
 {
   "name": "nai-cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "NovelAI image generation CLI",
   "repository": {
     "type": "git",
@@ -23,10 +23,12 @@
     "start": "node dist/cli.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": "^18.17.0 || ^20.3.0 || >=21.0.0"
   },
   "dependencies": {
     "commander": "^13.1.0",
+    "eventsource-parser": "^3.1.1",
+    "sharp": "^0.34.5",
     "zod": "^3.24.1"
   },
   "devDependencies": {

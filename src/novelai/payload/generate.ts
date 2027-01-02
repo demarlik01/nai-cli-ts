@@ -1,4 +1,8 @@
-import type { GenerateImageRequestEnvelope, GenerateRequestParameters } from "../../types/api.js";
+import type {
+  GenerateImageRequestEnvelope,
+  GenerateRequestParameters,
+  ReferenceParameters,
+} from "../../types/api.js";
 import type { ModelId, SamplerId } from "../models.js";
 import { inpaintId, MODEL_PROFILES } from "../models.js";
 
@@ -10,6 +14,8 @@ export interface Character {
 }
 
 export interface BuildGeneratePayloadInput {
+  stream?: boolean | undefined;
+  references?: ReferenceParameters;
   model: ModelId;
   prompt: string;
   negativePrompt?: string | undefined;
@@ -41,6 +47,7 @@ export interface BuildInpaintPayloadInput extends BuildGeneratePayloadInput {
 function buildBaseParameters(input: BuildGeneratePayloadInput): GenerateRequestParameters {
   const profile = MODEL_PROFILES[input.model];
   const parameters: GenerateRequestParameters = {
+    ...input.references,
     prompt: input.prompt,
     width: input.width,
     height: input.height,
@@ -50,6 +57,7 @@ function buildBaseParameters(input: BuildGeneratePayloadInput): GenerateRequestP
     seed: input.seed,
     n_samples: input.nSamples ?? 1,
   };
+  if (input.stream) parameters.stream = "sse";
   if (input.format) parameters.image_format = input.format;
   if (input.cfgRescale !== undefined) parameters.cfg_rescale = input.cfgRescale;
   if (input.negativePrompt?.trim()) parameters.negative_prompt = input.negativePrompt;
@@ -80,7 +88,9 @@ function buildBaseParameters(input: BuildGeneratePayloadInput): GenerateRequestP
   return parameters;
 }
 
-export function buildGeneratePayload(input: BuildGeneratePayloadInput): GenerateImageRequestEnvelope {
+export function buildGeneratePayload(
+  input: BuildGeneratePayloadInput,
+): GenerateImageRequestEnvelope {
   return {
     input: input.prompt,
     model: input.model,

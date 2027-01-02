@@ -11,6 +11,8 @@ nai-cli/
 │   │   ├── generation.ts           # shared options, model resolution, validation and dispatch
 │   │   ├── edit.ts                 # img2img / inpaint
 │   │   ├── upscale.ts              # /ai/upscale
+│   │   ├── augment.ts              # Director Tools and multi-image output
+│   │   ├── vibe.ts                 # encode once and reuse local encodings
 │   │   ├── suggest-tags.ts         # /ai/generate-image/suggest-tags
 │   │   ├── preset.ts               # save/load/list/delete generation presets
 │   │   ├── config.ts               # get/set/init token and defaults
@@ -35,6 +37,9 @@ nai-cli/
 │   ├── novelai/
 │   │   ├── client.ts               # fetch wrapper + auth + retries + exponential backoff
 │   │   ├── endpoints.ts            # image.novelai.net
+│   │   ├── references.ts           # model checks, file lists and request arrays
+│   │   ├── stream.ts               # SSE events, progress and final result
+│   │   ├── vibe.ts                 # local encoding schema and binary validation
 │   │   ├── models.ts               # model IDs, sampler IDs, generation constraints
 │   │   ├── response.ts             # zip/json/png/webp sniffing and normalization
 │   │   └── payload/
@@ -42,6 +47,7 @@ nai-cli/
 │   │       ├── generate.test.ts    # unit tests for payload builders
 │   │       └── upscale.ts          # upscale payload builder
 │   ├── io/
+│   │   ├── reference.ts            # resize, pad or crop local references
 │   │   ├── image.ts                # file load, mime detection, dimension parsing, base64 helpers
 │   │   └── zip.ts                  # minimal ZIP extractor (no external deps)
 │   └── types/
@@ -251,7 +257,7 @@ All errors are caught at the top level and printed as `[CODE] message`. Stack tr
 
 ## Design Decisions
 
-- **Zero runtime dependencies beyond commander + zod**: native `fetch`, native `zlib` for ZIP.
+- The client uses native `fetch`, `zlib` for ZIP and `eventsource-parser` for SSE. Only Precise Reference loads `sharp`.
 - **File-based storage**: JSON config, JSON preset files, JSONL manifest. No database.
 - **Functional module pattern**: command handlers compose pure payload builders and client functions.
 - **Domain isolation**: `commands/`, `novelai/`, `config/`, `core/`, `preset/`, `io/` stay decoupled.

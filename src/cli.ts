@@ -6,6 +6,8 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 import { registerConfigCommand } from "./commands/config.js";
+import { registerAugmentCommand } from "./commands/augment.js";
+import { registerVibeCommand } from "./commands/vibe.js";
 import { registerGenerateCommand } from "./commands/generate.js";
 import { registerEditCommand } from "./commands/edit.js";
 import { registerModelsCommand } from "./commands/models.js";
@@ -35,6 +37,8 @@ export function buildProgram(): Command {
   registerEditCommand(program, "img2img");
   registerEditCommand(program, "inpaint");
   registerUpscaleCommand(program);
+  registerAugmentCommand(program);
+  registerVibeCommand(program);
   registerSuggestTagsCommand(program);
   registerPresetCommand(program);
   registerConfigCommand(program);

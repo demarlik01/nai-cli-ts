@@ -14,6 +14,7 @@ import {
   modelIdSchema,
 } from "../novelai/models.js";
 import { ENDPOINTS } from "../novelai/endpoints.js";
+import { loadReferences, referenceCost } from "../novelai/references.js";
 import { parseImageResponse } from "../novelai/response.js";
 import { loadPreset } from "../preset/store.js";
 import type { GenerateCommandOptions } from "../types/commands.js";
@@ -42,6 +43,15 @@ export function addGenerationOptions(command: Command) {
     .option("--characters <file>", "JSON array of character prompts with optional x,y and negative")
     .option("--text <text>", "Append the final Text: block")
     .option("--preset <name>", "Load saved generation options")
+    .option("--stream", "Report live progress on stderr and save the final image")
+    .option("--reference <image>", "Precise Reference image (+5 Anlas per image generated)")
+    .option("--reference-type <type>", "character (default), style, character&style or outfit")
+    .option("--reference-strength <value>", "Strength (0–1 on V4.5, 0–5 on V5)", parseNumber)
+    .option("--fidelity <value>", "V4.5 reference fidelity (0–1)", parseFraction)
+    .option("--references <json>", "Array of reference settings and image paths")
+    .option("--vibe <file>", "File saved by nai vibe encode")
+    .option("--vibe-strength <value>", "Encoded vibe strength (0–1, default 0.6)", parseFraction)
+    .option("--vibes <json>", "Array of encoded vibe paths and strengths")
     .option("--dry-run", "Validate and print the request without sending it");
 }
 
@@ -55,7 +65,9 @@ function resolveModel(modelName: string, effort: string | undefined, infill: boo
     }
     if (effort === "medium") model = "nai-diffusion-5-full-medium";
     else if (effort !== "high" || MODEL_PROFILES[model].medium) {
-      throw new ValidationError("Select high or medium on v5-full. Check for conflicting model IDs.");
+      throw new ValidationError(
+        "Select high or medium on v5-full. Check for conflicting model IDs.",
+      );
     }
   }
   if (infill && model !== inpaintBase(model)) {
@@ -110,7 +122,8 @@ export async function generationContext(command: Command, options: GenerateComma
     }
   }
 
-  function prepare(
+  const references = await loadReferences(options);
+  async function prepare(
     prompt: string,
     modelName: string,
     {
@@ -139,7 +152,9 @@ export async function generationContext(command: Command, options: GenerateComma
       outputDir,
       characters: chars,
       sampler:
-        sampler ?? opts.sampler ?? (profile.medium ? DEFAULT_SAMPLER : context.config.defaultSampler),
+        sampler ??
+        opts.sampler ??
+        (profile.medium ? DEFAULT_SAMPLER : context.config.defaultSampler),
       negativePrompt: opts.negative,
       format: opts.format,
       transparent: opts.transparent,
@@ -155,7 +170,7 @@ export async function generationContext(command: Command, options: GenerateComma
       0,
       context.now(),
     );
-    return params;
+    return { ...params, stream: options.stream, references: await references(model, infill) };
   }
   return {
     context,
@@ -174,7 +189,22 @@ export async function executeGeneration(
   outputTemplate: string | undefined,
   index?: number,
 ) {
-  const response = await clientFor(context).postJson(ENDPOINTS.generateImage.path, payload);
+  const stream = payload.parameters.stream === "sse";
+  const cost = referenceCost(payload.parameters);
+  if (cost) console.error(cost);
+  if (payload.parameters.reference_image_multiple)
+    console.error("NovelAI may embed vibe encodings in the image. Check metadata before sharing.");
+  const endpoint = stream ? ENDPOINTS.generateImageStream : ENDPOINTS.generateImage;
+  const response = await clientFor(context).postJson(
+    endpoint.path,
+    payload,
+    stream
+      ? {
+          onProgress: (step, total) =>
+            console.error(`[${validated.seed}] Step ${step}/${total ?? validated.steps}`),
+        }
+      : {},
+  );
   const output = await writeGenerationOutput({
     ...validated,
     model: payload.model,
@@ -184,6 +214,7 @@ export async function executeGeneration(
     response: await parseImageResponse(response),
     now: context.now,
   });
+  if (stream) console.error(`[${validated.seed}] Final image saved.`);
   for (const artifact of output.artifacts) {
     console.log(artifact.imagePath);
     console.log(artifact.metadataPath);
@@ -192,5 +223,7 @@ export async function executeGeneration(
 }
 
 export function preview(payload: GenerateImageRequestEnvelope) {
+  const cost = referenceCost(payload.parameters);
+  if (cost) console.error(cost);
   console.log(JSON.stringify(publicRequest(payload), null, 2));
 }

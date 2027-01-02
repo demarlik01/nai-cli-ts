@@ -30,8 +30,16 @@ export async function prepareOutputDir(dir: string) {
 }
 
 export function publicRequest(payload: GenerateImageRequestEnvelope) {
-  const { image, mask, ...parameters } = payload.parameters;
+  const { image, mask, director_reference_images, reference_image_multiple, ...parameters } =
+    payload.parameters;
   return { ...payload, parameters };
+}
+
+export function derivedBase(dir: string, source: string, suffix: string) {
+  const base = `${path.parse(source).name}-${suffix}`;
+  if (Buffer.byteLength(base) > 210)
+    throw new ValidationError("Input filename too long. Shorten it before uploading.");
+  return path.join(dir, base);
 }
 
 export function imageItems(response: ImageResponse) {
@@ -108,7 +116,9 @@ export function outputBase(
         }).replace(/\.(png|jpe?g|webp)$/i, "")
       : `${model}-seed-${seed}-img-${String(index + 1).padStart(2, "0")}`;
   if (!base.trim() || /[\\/\0]/.test(base) || base === "." || base === "..") {
-    throw new ValidationError("Output template must render a filename without directory components.");
+    throw new ValidationError(
+      "Output template must render a filename without directory components.",
+    );
   }
   if (Buffer.byteLength(base) > 240) {
     throw new ValidationError("Rendered filename exceeds 240 bytes. Shorten --output-template.");

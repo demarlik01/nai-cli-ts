@@ -27,6 +27,15 @@ export interface GenerateCommandOptions {
   concurrency?: number;
   outputTemplate?: string;
   dryRun?: boolean;
+  stream?: boolean;
+  reference?: string;
+  references?: string;
+  referenceType?: string;
+  referenceStrength?: number;
+  fidelity?: number;
+  vibe?: string;
+  vibes?: string;
+  vibeStrength?: number;
 }
 
 export interface EditCommandOptions extends GenerateCommandOptions {

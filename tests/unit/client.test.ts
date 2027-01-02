@@ -2,8 +2,21 @@ import { describe, expect, it, vi } from "vitest";
 import { createNovelAiClient } from "../../src/novelai/client.js";
 
 describe("NovelAI request safety", () => {
+  it("warns about ambiguous POST errors and redacts server echoes", async () => {
+    const data = "a".repeat(128);
+    const send = vi.fn(async () =>
+      Response.json({ message: "secret-token " + data }, { status: 502 }),
+    );
+    const client = createNovelAiClient({ token: "secret-token", fetchImpl: send });
+    const request = client.postJson("/ai/augment-image", { image: data });
+    await expect(request).rejects.toThrow(/status unknown/);
+    await expect(request).rejects.not.toThrow(/secret-token|aaaaaa/);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
   it.each([429, 503, 500])("does not replay a paid POST on %i", async (status) => {
-    const send = vi.fn(async () => new Response("busy", { status, headers: { "retry-after": "0" } }));
+    const send = vi.fn(
+      async () => new Response("busy", { status, headers: { "retry-after": "0" } }),
+    );
     const client = createNovelAiClient({ token: "mock", fetchImpl: send });
     await expect(client.postJson("/ai/upscale", {})).rejects.toMatchObject({ status });
     expect(send).toHaveBeenCalledTimes(1);

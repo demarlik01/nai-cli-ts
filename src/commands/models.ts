@@ -1,5 +1,11 @@
 import type { Command } from "commander";
-import { MODEL_IDS, MODEL_PROFILES, MODEL_ALIASES, inpaintId } from "../novelai/models.js";
+import {
+  MODEL_IDS,
+  MODEL_PROFILES,
+  MODEL_ALIASES,
+  inpaintId,
+  referenceCapabilities,
+} from "../novelai/models.js";
 
 export function registerModelsCommand(program: Command): void {
   program
@@ -12,6 +18,7 @@ export function registerModelsCommand(program: Command): void {
         id,
         alias: aliases.get(id),
         ...MODEL_PROFILES[id],
+        ...referenceCapabilities(id),
         inpaint: inpaintId(id),
       }));
       if (json) return void console.log(JSON.stringify(rows, null, 2));
@@ -30,5 +37,8 @@ export function registerModelsCommand(program: Command): void {
       }
       console.log("V5 Full supports --effort medium (14 steps, Euler Ancestral only).");
       console.log("V5 Curated inpainting uses V4.5 Curated. Availability depends on the API.");
+      console.log(
+        "Precise Reference: V4.5 and V5 (no Medium or native V5 inpainting). Vibe Transfer: V4 and V4.5.",
+      );
     });
 }

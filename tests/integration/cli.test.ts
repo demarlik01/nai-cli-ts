@@ -127,7 +127,16 @@ describe("settings and local commands", () => {
     expect(payload.input).toMatch(/has alpha\nText: こんにちは$/);
     expect(payload.parameters.v4_prompt.caption.base_caption).toBe(payload.input);
     expect(
-      await run("generate", "--preset", "test", "--model", "v5-curated", "--prompt", "cat", "--dry-run"),
+      await run(
+        "generate",
+        "--preset",
+        "test",
+        "--model",
+        "v5-curated",
+        "--prompt",
+        "cat",
+        "--dry-run",
+      ),
     ).toBe(0);
     expect(JSON.parse(log.at(-1)!).model).toBe("nai-diffusion-5-curated");
     expect(fetchMock).not.toHaveBeenCalled();
@@ -136,9 +145,9 @@ describe("settings and local commands", () => {
 
 describe("generation", () => {
   it("separates character prompts before the text block and preserves pipes inside it", async () => {
-    expect(await run("generate", "--prompt", "pets | cat | dog Text: left | right", "--dry-run")).toBe(
-      0,
-    );
+    expect(
+      await run("generate", "--prompt", "pets | cat | dog Text: left | right", "--dry-run"),
+    ).toBe(0);
     const p = JSON.parse(log[0]!);
     expect(p.input).toBe("pets\nText: left | right");
     expect(p.parameters.v4_prompt.caption.char_captions).toHaveLength(2);
@@ -250,7 +259,9 @@ describe("generation", () => {
     expect(url).toBe("https://image.novelai.net/ai/generate-image");
     expect(JSON.parse(String(options?.body))).toEqual(preview);
     expect(await readFile(path.join(out, "花-0.png"))).toEqual(png);
-    expect(JSON.parse(await readFile(path.join(out, "花-0.json"), "utf8")).responseKind).toBe("json");
+    expect(JSON.parse(await readFile(path.join(out, "花-0.json"), "utf8")).responseKind).toBe(
+      "json",
+    );
   });
 
   it("keeps coordinates and negatives aligned in a V5 prompt", async () => {
@@ -430,4 +441,293 @@ describe("other image API commands", () => {
     expect(log.join(" ")).toMatch(/exhausted.*72s/);
     expect(log.join(" ")).not.toContain("private");
   });
+});
+
+describe("Precise Reference", () => {
+  it("resolves paths relative to the list, matches array order, and redacts resized inputs", async () => {
+    const file = path.join(root, "refs.json");
+    const refs = [
+      { type: "style", strength: 2 },
+      { type: "outfit" },
+      { type: "character", sameOutfit: true },
+      { type: "character&style", sameOutfit: false, strength: 0 },
+    ];
+    await writeFile(file, JSON.stringify(refs.map((r) => ({ ...r, image: "input.png" }))));
+    const args = [
+      "generate",
+      "--prompt",
+      "test",
+      "--references",
+      file,
+      "--out",
+      out,
+      "--model",
+      "v5-full",
+    ];
+    expect(await run(...args, "--dry-run")).toBe(0);
+    expect(JSON.parse(log[0]!).parameters.director_reference_images).toBeUndefined();
+    expect(errors.join(" ")).toContain("+20 Anlas");
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(stat(out)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await run(...args)).toBe(0);
+    const params = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).parameters;
+    expect(params.director_reference_descriptions.map((d: any) => d.caption.base_caption)).toEqual([
+      "style",
+      "costume",
+      "character_mainoutfit",
+      "character&style_anyoutfit",
+    ]);
+    expect(params.director_reference_information_extracted).toEqual([1, 1, 1, 1]);
+    expect(params.director_reference_strength_values).toEqual([2, 1, 1, 0]);
+    expect(params.director_reference_secondary_strength_values).toEqual([0, 0, 0, 0]);
+    expect(params.director_reference_images).toHaveLength(4);
+    const bytes = Buffer.from(params.director_reference_images[0], "base64");
+    expect(bytes.readUInt32BE(16)).toBeLessThan(bytes.readUInt32BE(20));
+    const meta = await readFile(log.at(-1)!, "utf8");
+    expect(meta).not.toContain("director_reference_images");
+    expect(meta).not.toContain(params.director_reference_images[0]);
+    expect(meta).not.toContain(input);
+  });
+
+  it("uses V4.5 padded canvases and fidelity after the V5 Curated inpaint fallback", async () => {
+    const args = [
+      "inpaint",
+      "--image",
+      input,
+      "--mask",
+      input,
+      "--strength",
+      "0.4",
+      "--prompt",
+      "a",
+      "--reference",
+      input,
+      "--out",
+      out,
+    ];
+    expect(await run(...args, "--model", "v5-full")).toBe(1);
+    expect(await run(...args, "--model", "v5-curated", "--reference-type", "outfit")).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await run(...args, "--model", "v5-curated", "--fidelity", "0.75")).toBe(0);
+    const params = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).parameters;
+    expect(params.director_reference_secondary_strength_values).toEqual([0.25]);
+    const bytes = Buffer.from(params.director_reference_images[0], "base64");
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1024, 1536]);
+    expect(await readFile(log.at(-1)!, "utf8")).not.toContain(png.toString("base64"));
+  });
+
+  it.each([
+    ["--model", "v5-full-medium"],
+    ["--model", "nai-diffusion-4-full"],
+    ["--model", "v5-full", "--fidelity", "0.8"],
+    ["--model", "v5-full", "--reference-strength", "5.1"],
+    ["--reference-strength", "1.4"],
+    ["--reference-type", "outfit"],
+    ["--reference-type", "unknown"],
+    ["--vibe", "wrong"],
+    ["--references", "wrong"],
+  ])("rejects invalid reference options %# before spending", async (...args) => {
+    expect(
+      await run("generate", "--prompt", "test", "--reference", input, "--out", out, ...args),
+    ).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("validates a mixed batch before asking for approval", async () => {
+    expect(
+      await run(
+        "generate",
+        "--prompt",
+        "test",
+        "--reference",
+        input,
+        "--models",
+        "v5-full,v5-full-medium",
+        "--out",
+        out,
+      ),
+    ).toBe(1);
+    expect(errors.join("")).toContain("Medium");
+    expect(question).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("Vibe Transfer", () => {
+  it("encodes once, reuses a private file and sends no binary in dry runs or sidecars", async () => {
+    const args = [
+      "vibe",
+      "encode",
+      "--image",
+      input,
+      "--out",
+      out,
+      "--information-extracted",
+      "0.7",
+    ];
+    expect(await run(...args, "--dry-run")).toBe(0);
+    expect(log[0]).not.toContain(png.toString("base64"));
+    expect(await run(...args, "--model", "v5-curated")).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const encoded = Buffer.from("a reusable mock vibe");
+    fetchMock.mockResolvedValueOnce(
+      new Response(encoded, { headers: { "content-type": "application/octet-stream" } }),
+    );
+    expect(await run(...args)).toBe(0);
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toMatch(/\/ai\/encode-vibe$/);
+    expect(init?.headers).toMatchObject({ Accept: expect.stringContaining("binary") });
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      image: png.toString("base64"),
+      information_extracted: 0.7,
+    });
+    const file = log.at(-1)!;
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(await run(...args)).toBe(0);
+    expect(log.at(-1)).toBe(file);
+    expect(errors.join("")).toContain("Reusing");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const json = await readFile(file, "utf8");
+    expect(json).not.toContain(png.toString("base64"));
+    expect(JSON.parse(json)).toMatchObject({
+      informationExtracted: 0.7,
+      model: "nai-diffusion-4-5-curated",
+      encoding: encoded.toString("base64"),
+    });
+    const reuse = [
+      "generate",
+      "--out",
+      out,
+      "--vibe",
+      file,
+      "--vibe-strength",
+      "0.3",
+      "--prompt",
+      "art",
+    ];
+    expect(await run(...reuse, "--dry-run")).toBe(0);
+    expect(
+      await run(...reuse, "--models", "nai-diffusion-4-5-curated,nai-diffusion-4-5-full"),
+    ).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await run(...reuse)).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(fetchMock.mock.calls[1]![1]?.body)).parameters).toMatchObject({
+      reference_image_multiple: [encoded.toString("base64")],
+      reference_strength_multiple: [0.3],
+      reference_information_extracted_multiple: [0.7],
+    });
+    const list = path.join(out, "vibes.json");
+    await writeFile(
+      list,
+      JSON.stringify(
+        Array.from({ length: 5 }, () => ({ file: path.basename(file), strength: 0.2 })),
+      ),
+    );
+    const meta = await readFile(log.at(-1)!, "utf8");
+    expect(await run("generate", "--prompt", "a", "--vibes", list, "--dry-run")).toBe(0);
+    expect(errors.join("")).toContain("+2 Anlas");
+    expect(JSON.parse(log.at(-1)!).parameters.reference_strength_multiple).toHaveLength(5);
+    expect(log.join("") + errors.join("") + meta).not.toContain(encoded.toString("base64"));
+    expect(meta).not.toContain("reference_image_multiple");
+  });
+
+  it("rejects invalid binary responses, invalid input and orphan settings", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ message: "no image" }));
+    expect(await run("vibe", "encode", "--image", input, "--out", out)).toBe(1);
+    expect(await readdir(out)).toEqual([]);
+    for (const args of [
+      ["--vibe-strength", "0.1"],
+      ["--fidelity", "0.8"],
+      ["--vibe", input],
+      ["--reference-type", "style"],
+    ])
+      expect(await run("generate", "--prompt", "a", "--out", out, ...args)).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Director Tools and streaming", () => {
+  it.each(["lineart", "sketch", "declutter", "declutter-keep-bubbles", "bg-removal"])(
+    "validates and saves %s outputs without overwriting",
+    async (tool) => {
+      const args = ["augment", tool, "--image", input, "--out", out];
+      expect(await run(...args, "--dry-run")).toBe(0);
+      expect(JSON.parse(log[0]!)).toEqual({ req_type: tool, width: 64, height: 128 });
+      expect(await run(...args, "--defry", "1")).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const entry = { image: png.toString("base64") };
+      fetchMock.mockResolvedValueOnce(Response.json({ images: [entry, entry] }));
+      expect(await run(...args)).toBe(0);
+      expect(fetchMock.mock.calls[0]![0]).toMatch(/\/ai\/augment-image$/);
+      expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toMatchObject({
+        req_type: tool,
+        image: entry.image,
+      });
+      const names = [1, 2].map((i) => `input-${tool}-${i}.png`);
+      expect(await readdir(out)).toEqual(names);
+    },
+  );
+
+  it("applies tool-specific emotion and colorize parameters", async () => {
+    const args = ["--image", input, "--prompt", "blue", "--defry", "2", "--dry-run"];
+    expect(await run("augment", "emotion", ...args)).toBe(1);
+    expect(await run("augment", "colorize", ...args, "--emotion", "happy")).toBe(1);
+    expect(await run("augment", "colorize", ...args, "--defry", "6")).toBe(1);
+    expect(await run("augment", "emotion", ...args, "--emotion", "Happy")).toBe(0);
+    expect(JSON.parse(log[0]!)).toMatchObject({
+      req_type: "emotion",
+      defry: 2,
+      prompt: "happy;;blue",
+    });
+    expect(await run("augment", "colorize", ...args)).toBe(0);
+    expect(JSON.parse(log[1]!)).toMatchObject({ req_type: "colorize", defry: 2, prompt: "blue" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps previews off stdout and saves just the final image and sidecar", async () => {
+    const data =
+      'data: {"type":"intermediate","step":5,"image":"secret"}\n\n' +
+      `data: {"type":"final","image":"${png.toString("base64")}"}\n\n`;
+    const args = ["generate", "--stream", "--out", out, "--prompt", "apple"];
+    expect(await run(...args, "--dry-run")).toBe(0);
+    expect(JSON.parse(log.pop()!).parameters.stream).toBe("sse");
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(
+      new Response(data, { headers: { "content-type": "text/event-stream" } }),
+    );
+    expect(await run(...args)).toBe(0);
+    expect(fetchMock.mock.calls[0]![0]).toMatch(/\/ai\/generate-image-stream$/);
+    expect(fetchMock.mock.calls[0]![1]?.headers).toMatchObject({ Accept: "text/event-stream" });
+    expect(errors.join("")).toContain("Step 5/28");
+    expect(log).toHaveLength(2);
+    expect(await readFile(log[0]!)).toEqual(png);
+    expect(log.join("") + errors.join("") + (await readFile(log[1]!, "utf8"))).not.toContain(
+      "secret",
+    );
+  });
+});
+
+it("avoids charging again when another encode reserved the path", async () => {
+  const args = ["vibe", "encode", "--image", input, "--out", root];
+  expect(await run(...args, "--dry-run")).toBe(0);
+  const file = JSON.parse(log[0]!).output;
+  await writeFile(file, "");
+  expect(await run(...args)).toBe(1);
+  expect(errors.join("")).toContain(file);
+  expect(errors.join("")).toContain("nai usage");
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("accepts a complete unpadded final PNG with trailing bytes", async () => {
+  const saved = Buffer.concat([png, Buffer.from("extra")]);
+  const frame = JSON.stringify({
+    type: "final",
+    image: saved.toString("base64").replace(/=+$/, ""),
+  });
+  fetchMock.mockResolvedValueOnce(
+    new Response("data: " + frame, { headers: { "content-type": "text/event-stream" } }),
+  );
+  expect(await run("generate", "--prompt", "apple", "--stream", "--out", out)).toBe(0);
+  expect(await readFile(log[0]!)).toEqual(saved);
 });

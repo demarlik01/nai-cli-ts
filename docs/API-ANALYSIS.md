@@ -9,6 +9,9 @@ The [scripting API](https://docs.novelai.net/en/scripting/api-reference/) covers
 | Method and route on `https://image.novelai.net` | CLI behavior |
 |---|---|
 | POST `/ai/generate-image` | `generate`, `img2img`, `infill` actions. Request JSON and prefer ZIP responses. Accept PNG and WebP, including base64 images in JSON. |
+| POST `/ai/generate-image-stream` | Set `parameters.stream` to `sse`. Parse intermediate progress, errors and one base64 final image. V4.5 PNG and V5 Full WebP passed live tests. |
+| POST `/ai/encode-vibe` | Send `model`, `image`, `information_extracted`. Store the binary encoding in a private CLI JSON file. V4.5 Curated encoding and reuse passed live tests. |
+| POST `/ai/augment-image` | Send `req_type`, base64 input, dimensions and tool-specific fields. Live tests returned one PNG for `lineart` and three for `bg-removal`. |
 | POST `/ai/upscale` | Send `image`, `model` and `declared_blur_sigma`. A test with `nai-diffusion-5-curated` returned 1024×1024 for a 512×512 input. Read actual dimensions from the output. |
 | GET `/ai/generate-image/suggest-tags` | Send `model`, `prompt` and optionally `lang`. Default output is JSON. |
 | GET `/user/subscription` | Expose only the optional `usage` fields and total Anlas from `trainingStepsLeft`. |
@@ -28,6 +31,13 @@ V5 uses `params_version: 4`, `v4_prompt`, `v4_negative_prompt` and Karras schedu
 Follow the [service guidelines](https://image.novelai.net/docs/) for individual approval. Preflight a matrix before sending it. Only GET requests retry. A POST with an interrupted download may have been billed.
 
 ---
+
+### Reference settings in 0.4.0
+
+- [Precise Reference](https://docs.novelai.net/en/image/precisereference/) uses five aligned `director_reference_*` arrays. V4.5 uses black padding and secondary strength of 1 minus fidelity. V5 uses center crops and secondary strength zero. A V5 Full stream returned the requested style strength of 1.5 in the WebP metadata.
+- The [community model notes](https://github.com/LlmKira/novelai-python/releases) document V5's `costume`, `character_mainoutfit` and `character&style_anyoutfit` caption variants. These mappings are covered by local tests. The CLI limits lists to four references on V4.5 and eight on V5.
+- [Vibe Transfer](https://docs.novelai.net/en/image/vibetransfer/) uses the three `reference_*_multiple` arrays. A generated PNG included the encoding in its embedded metadata. The CLI preserves the downloaded image bytes but omits these encodings from previews and JSON sidecars.
+- A stream has an idle timeout of `requestTimeoutMs` and a total deadline of five times that value. The client never replays a POST after a failure.
 
 ## Historical notes · February 2026
 
